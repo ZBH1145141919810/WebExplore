@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="模型档案库管理后台">
+  <title>管理后台 · 模型档案库</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="admin.css?v=20261030g">
+</head>
+<body>
+  <main class="admin-shell">
+    <section class="login-view" id="loginView" hidden>
+      <div class="login-card">
+        <div class="admin-brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M16 3 27 9.5v13L16 29 5 22.5v-13L16 3Z" stroke="currentColor" stroke-width="1.4"/><path d="M10 12.5h12M10 16h12M10 19.5h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+          </span>
+          <div>
+            <strong>模型档案库</strong>
+            <span>ADMIN CONSOLE / 管理后台</span>
+          </div>
+        </div>
+        <p class="login-kicker">RESTRICTED ACCESS</p>
+        <h1>管理员登录</h1>
+        <p class="login-lead">独立于普通用户账户。仅限网站所有者使用。</p>
+        <p class="admin-error" id="loginError" role="alert" hidden></p>
+        <form class="login-form" id="loginForm" novalidate>
+          <label class="admin-field" for="adminUsername">
+            <span>管理员账号</span>
+            <input id="adminUsername" type="text" autocomplete="username" maxlength="40" placeholder="admin" required>
+          </label>
+          <label class="admin-field" for="adminPassword">
+            <span>管理员密码</span>
+            <input id="adminPassword" type="password" autocomplete="current-password" maxlength="128" placeholder="输入管理员密码" required>
+          </label>
+          <button class="admin-btn admin-btn-primary admin-btn-wide" id="loginBtn" type="submit">进入后台</button>
+        </form>
+        <p class="login-setup" id="loginSetup" hidden></p>
+        <a class="login-back" href="/">← 返回网站</a>
+      </div>
+    </section>
+
+    <section class="dashboard-view" id="dashboardView" hidden>
+      <header class="admin-header">
+        <div class="admin-header-inner">
+          <a class="admin-header-brand" href="/admin">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32" fill="none"><path d="M16 3 27 9.5v13L16 29 5 22.5v-13L16 3Z" stroke="currentColor" stroke-width="1.4"/><path d="M10 12.5h12M10 16h12M10 19.5h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+            </span>
+            <div>
+              <strong>管理后台</strong>
+              <span>MODEL ARCHIVE / ADMIN</span>
+            </div>
+          </a>
+          <nav class="admin-nav" aria-label="后台导航">
+            <button class="admin-nav-btn is-active" type="button" data-view="overview">概览</button>
+            <button class="admin-nav-btn" type="button" data-view="users">用户</button>
+            <button class="admin-nav-btn" type="button" data-view="content">内容审核</button>
+            <button class="admin-nav-btn" type="button" data-view="people">胶圈人物</button>
+            <button class="admin-nav-btn" type="button" data-view="feedback">反馈与举报</button>
+            <button class="admin-nav-btn" type="button" data-view="announcement">公告</button>
+            <button class="admin-nav-btn" type="button" data-view="settings">设置</button>
+          </nav>
+          <div class="admin-header-actions">
+            <span class="admin-who" id="adminWho">管理员</span>
+            <button class="admin-btn admin-btn-ghost admin-btn-sm" id="refreshBtn" type="button">刷新</button>
+            <button class="admin-btn admin-btn-ghost admin-btn-sm" id="logoutBtn" type="button">退出</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="admin-content">
+        <section class="admin-view" id="view-overview">
+          <div class="view-heading">
+            <div><p class="admin-kicker">DASHBOARD / 数据概览</p><h1>机库总览</h1></div>
+            <span class="admin-updated" id="updatedAt"></span>
+          </div>
+          <div class="metric-grid" id="metricGrid"></div>
+          <div class="admin-panel">
+            <div class="panel-head"><div><p class="admin-kicker">RECENT USERS</p><h2>账户概况</h2></div><button class="admin-btn admin-btn-ghost admin-btn-sm" type="button" data-view="users">查看全部</button></div>
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead><tr><th>用户</th><th>唯一ID</th><th>模型</th><th>完成</th><th>状态</th></tr></thead>
+                <tbody id="overviewUsersBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="admin-view" id="view-users" hidden>
+          <div class="view-heading">
+            <div><p class="admin-kicker">USERS / 用户管理</p><h1>用户与档案</h1></div>
+            <label class="admin-search" for="userSearch"><span class="sr-only">搜索用户</span><input id="userSearch" type="search" placeholder="搜索用户名 / 唯一ID / 邮箱"></label>
+          </div>
+          <p class="admin-hint">封禁后该账户立刻无法继续访问个人档案；解封后可以重新登录。</p>
+          <div class="admin-table-wrap admin-panel">
+            <table class="admin-table admin-users-table">
+              <thead><tr><th>用户</th><th>唯一ID</th><th>邮箱</th><th>档案</th><th>在线</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody id="usersBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="admin-view" id="view-content" hidden>
+          <div class="view-heading">
+            <div><p class="admin-kicker">MODERATION / 内容审核</p><h1>用户内容审核</h1></div>
+            <span class="admin-updated" id="contentMeta"></span>
+          </div>
+          <p class="admin-hint">用户新上传或修改的模型档案、模型圈动态会先进入待审核状态。审核通过后，其他用户和好友才能看到。</p>
+          <h2 class="admin-subheading">待处理模型档案（自动审核） <span id="pendingKitsCount"></span></h2>
+          <div class="moderation-list" id="pendingKitsList"></div>
+          <h2 class="admin-subheading">模型圈动态</h2>
+          <div class="moderation-list" id="moderationList"></div>
+        </section>
+
+        <section class="admin-view" id="view-people" hidden>
+          <div class="view-heading">
+            <div><p class="admin-kicker">CIRCLE / 胶圈人物</p><h1>胶圈人物管理</h1></div>
+            <span class="admin-updated" id="peopleMeta"></span>
+          </div>
+          <p class="admin-hint">修改名称、身份标签、简介和头像。保存后会同步到网站首页的「胶圈人物」板块。</p>
+          <div class="people-admin-list" id="peopleAdminList"></div>
+        </section>
+
+        <section class="admin-view" id="view-feedback" hidden>
+          <div class="view-heading">
+            <div><p class="admin-kicker">SUPPORT / 用户反馈</p><h1>反馈与举报</h1></div>
+            <span class="admin-updated" id="feedbackMeta"></span>
+          </div>
+          <p class="admin-hint">用户提交的问题、建议和举报会显示在这里。</p>
+          <div class="moderation-list" id="feedbackList"></div>
+          <h2 class="admin-subheading">用户举报</h2>
+          <div class="moderation-list" id="reportsList"></div>
+        </section>
+
+        <section class="admin-view" id="view-announcement" hidden>
+          <div class="view-heading">
+            <div><p class="admin-kicker">NOTICE / 公告管理</p><h1>入场公告</h1></div>
+          </div>
+          <p class="admin-hint">每次进入网站时显示。公告会在设定秒数后自动关闭，用户也可以手动关闭。</p>
+          <form class="admin-panel announcement-form" id="announcementForm" novalidate>
+            <label class="admin-check"><input id="announcementEnabled" type="checkbox"> <span>启用入场公告</span></label>
+            <label class="admin-field" for="announcementText">
+              <span>公告内容</span>
+              <textarea id="announcementText" rows="6" maxlength="600" required></textarea>
+            </label>
+            <label class="admin-field admin-field-narrow" for="announcementDuration">
+              <span>自动关闭时长（秒，3–30）</span>
+              <input id="announcementDuration" type="number" min="3" max="30" step="1" required>
+            </label>
+            <p class="admin-error" id="announcementError" role="alert" hidden></p>
+            <p class="admin-success" id="announcementSuccess" role="status" hidden></p>
+            <div class="form-actions"><button class="admin-btn admin-btn-primary" id="announcementSaveBtn" type="submit">保存公告</button></div>
+          </form>
+        </section>
+
+        <section class="admin-view" id="view-settings" hidden>
+          <div class="view-heading">
+            <div><p class="admin-kicker">SECURITY / 管理员安全</p><h1>后台设置</h1></div>
+          </div>
+          <p class="admin-hint">管理员账号与普通用户完全独立。建议首次登录后立即修改初始密码。</p>
+          <form class="admin-panel mail-settings-form" id="mailSettingsForm" novalidate>
+            <div class="panel-head"><div><p class="admin-kicker">MAIL SERVICE / 邮件服务</p><h2>SMTP 发信设置</h2></div><span class="admin-badge" id="mailState">未配置</span></div>
+            <p class="admin-hint">邮箱验证码、找回密码和好友通知都通过此 SMTP 发送。QQ/163 邮箱通常需要使用“SMTP 授权码”而不是登录密码。</p>
+            <div class="admin-profile-grid">
+              <label class="admin-field" for="mailHost">
+                <span>SMTP 服务器</span>
+                <input id="mailHost" type="text" maxlength="160" placeholder="例如 smtp.163.com">
+              </label>
+              <label class="admin-field admin-field-narrow" for="mailPort">
+                <span>端口</span>
+                <input id="mailPort" type="number" min="1" max="65535" step="1" value="465">
+              </label>
+              <label class="admin-field" for="mailUsername">
+                <span>SMTP 用户名</span>
+                <input id="mailUsername" type="text" maxlength="160" autocomplete="off" placeholder="通常是完整邮箱地址">
+              </label>
+              <label class="admin-field" for="mailPassword">
+                <span>SMTP 密码 / 授权码</span>
+                <input id="mailPassword" type="password" maxlength="200" autocomplete="new-password" placeholder="留空表示保持现有密码">
+              </label>
+              <label class="admin-field" for="mailSender">
+                <span>发件人</span>
+                <input id="mailSender" type="text" maxlength="200" placeholder="模型档案库 &lt;noreply@example.com&gt;">
+              </label>
+              <label class="admin-check mail-ssl-check"><input id="mailSsl" type="checkbox"> <span>使用 SSL（465 端口通常勾选；587 端口通常不勾选）</span></label>
+            </div>
+            <p class="admin-error" id="mailError" role="alert" hidden></p>
+            <p class="admin-success" id="mailSuccess" role="status" hidden></p>
+            <div class="form-actions">
+              <button class="admin-btn admin-btn-primary" id="mailSaveBtn" type="submit">保存邮件设置</button>
+              <button class="admin-btn admin-btn-ghost" id="mailTestBtn" type="button">发送测试邮件</button>
+            </div>
+            <div class="mail-test-row">
+              <label class="admin-field" for="mailTestRecipient">
+                <span>测试收件邮箱</span>
+                <input id="mailTestRecipient" type="email" maxlength="120" placeholder="输入接收测试邮件的邮箱">
+              </label>
+            </div>
+          </form>
+          <form class="admin-panel mail-settings-form" id="smsSettingsForm" novalidate>
+            <div class="panel-head"><div><p class="admin-kicker">SMS SERVICE / 短信服务</p><h2>手机验证码设置</h2></div><span class="admin-badge" id="smsState">未配置</span></div>
+            <p class="admin-hint">手机号绑定使用阿里云短信服务。请先在阿里云短信控制台创建签名和验证码模板，再将参数填入这里。</p>
+            <div class="admin-profile-grid">
+              <label class="admin-field" for="smsAccessKeyId">
+                <span>AccessKey ID</span>
+                <input id="smsAccessKeyId" type="text" maxlength="160" autocomplete="off">
+              </label>
+              <label class="admin-field" for="smsAccessKeySecret">
+                <span>AccessKey Secret</span>
+                <input id="smsAccessKeySecret" type="password" maxlength="200" autocomplete="new-password" placeholder="留空表示保持现有 Secret">
+              </label>
+              <label class="admin-field" for="smsSignName">
+                <span>短信签名</span>
+                <input id="smsSignName" type="text" maxlength="100" placeholder="例如：模型档案库">
+              </label>
+              <label class="admin-field" for="smsTemplateCode">
+                <span>验证码模板编号</span>
+                <input id="smsTemplateCode" type="text" maxlength="80" placeholder="例如：SMS_123456789">
+              </label>
+              <label class="admin-field" for="smsRegionId">
+                <span>Region ID</span>
+                <input id="smsRegionId" type="text" maxlength="60" value="cn-hangzhou">
+              </label>
+              <label class="admin-field" for="smsTestPhone">
+                <span>测试手机号</span>
+                <input id="smsTestPhone" type="tel" maxlength="11" placeholder="接收测试短信的手机号">
+              </label>
+            </div>
+            <p class="admin-error" id="smsError" role="alert" hidden></p>
+            <p class="admin-success" id="smsSuccess" role="status" hidden></p>
+            <div class="form-actions">
+              <button class="admin-btn admin-btn-primary" id="smsSaveBtn" type="submit">保存短信设置</button>
+              <button class="admin-btn admin-btn-ghost" id="smsTestBtn" type="button">发送测试短信</button>
+            </div>
+          </form>
+          <form class="admin-panel admin-profile-form" id="adminProfileForm" novalidate>
+            <div class="panel-head"><div><p class="admin-kicker">ADMIN PROFILE</p><h2>管理员资料</h2></div></div>
+            <div class="admin-profile-grid">
+              <label class="admin-field" for="adminNickname">
+                <span>管理员昵称</span>
+                <input id="adminNickname" type="text" maxlength="24" required>
+              </label>
+              <label class="admin-field" for="adminEmail">
+                <span>联系邮箱 / 手机</span>
+                <input id="adminEmail" type="text" maxlength="120" autocomplete="email">
+              </label>
+            </div>
+            <p class="admin-error" id="profileError" role="alert" hidden></p>
+            <p class="admin-success" id="profileSuccess" role="status" hidden></p>
+            <div class="form-actions"><button class="admin-btn admin-btn-primary" id="profileSaveBtn" type="submit">保存管理员资料</button></div>
+          </form>
+          <form class="admin-panel admin-password-form" id="adminPasswordForm" novalidate>
+            <label class="admin-field" for="adminCurrentPassword">
+              <span>当前管理员密码</span>
+              <input id="adminCurrentPassword" type="password" autocomplete="current-password" maxlength="128" required>
+            </label>
+            <label class="admin-field" for="adminNewPassword">
+              <span>新管理员密码（至少 10 位）</span>
+              <input id="adminNewPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+            </label>
+            <label class="admin-field" for="adminConfirmPassword">
+              <span>再次输入新密码</span>
+              <input id="adminConfirmPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+            </label>
+            <p class="admin-error" id="passwordError" role="alert" hidden></p>
+            <p class="admin-success" id="passwordSuccess" role="status" hidden></p>
+            <div class="form-actions"><button class="admin-btn admin-btn-primary" id="passwordSaveBtn" type="submit">修改管理员密码</button></div>
+          </form>
+          <div class="admin-panel security-note">
+            <h2>安全说明</h2>
+            <p>管理员登录使用独立 HttpOnly Cookie，与普通用户会话分离；连续 6 次登录失败会锁定来源 IP 5 分钟。</p>
+            <p>管理员页面已设置搜索引擎 noindex。请勿将管理员密码保存在多人可见的地方。</p>
+          </div>
+        </section>
+      </div>
+    </section>
+    <div class="admin-toast" id="adminToast" hidden role="status"></div>
+  </main>
+  <script src="admin.js?v=20261030k" defer></script>
+</body>
+</html>

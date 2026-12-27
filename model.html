@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="模型档案库 · 单台模型独立档案页">
+  <title>模型档案 · 模型档案库</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/model.css?v=20261031f">
+</head>
+<body>
+  <header class="model-header">
+    <div class="model-header-inner">
+      <a class="model-brand" href="/" aria-label="返回模型档案库首页">
+        <span class="model-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M16 3 27 9.5v13L16 29 5 22.5v-13L16 3Z" stroke="currentColor" stroke-width="1.4"/><path d="M10 12.5h12M10 16h12M10 19.5h7" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+        </span>
+        <span class="model-brand-copy">
+          <strong>模型档案库</strong>
+          <small>MODEL ARCHIVE / UNIT FILE</small>
+        </span>
+      </a>
+      <nav class="model-header-actions">
+        <a class="model-header-link" href="/">返回机库</a>
+        <span class="model-user" id="modelUser"></span>
+      </nav>
+    </div>
+  </header>
+
+  <main class="model-shell" id="modelShell">
+    <div class="model-loading" id="modelLoading">
+      <span class="model-loading-mark"></span>
+      <p>正在载入机体档案…</p>
+    </div>
+
+    <section class="model-error" id="modelError" hidden>
+      <p class="model-kicker">UNIT FILE / 未找到</p>
+      <h1>这台机体不在你的机库中</h1>
+      <p id="modelErrorText">档案可能已被删除，或者链接不属于当前账户。</p>
+      <a class="model-btn model-btn-primary" href="/">返回机库</a>
+    </section>
+
+    <article class="model-content" id="modelContent" hidden>
+      <div class="model-crumbs">
+        <a href="/">机库</a><span>/</span><span id="modelCrumb">模型档案</span>
+      </div>
+      <div id="modelHero"></div>
+      <div id="modelNotes"></div>
+      <div id="modelPhotos"></div>
+      <div id="modelRelated"></div>
+      <nav class="model-pager" id="modelPager" hidden></nav>
+    </article>
+  </main>
+
+  <div class="model-photo-viewer" id="photoViewer" hidden>
+    <div class="model-photo-viewer-bar">
+      <span id="photoViewerCounter">1 / 1</span>
+      <button type="button" id="photoViewerClose" aria-label="关闭照片">关闭</button>
+    </div>
+    <button class="model-photo-nav is-prev" id="photoViewerPrev" type="button" aria-label="上一张照片">‹</button>
+    <img id="photoViewerImage" alt="模型照片">
+    <button class="model-photo-nav is-next" id="photoViewerNext" type="button" aria-label="下一张照片">›</button>
+  </div>
+
+  <footer class="model-footer">
+    <span>模型档案库 · 单机档案</span>
+    <a href="/">返回我的机库</a>
+  </footer>
+
+  <script src="/model.js?v=20261216g" defer></script>
+</body>
+</html>

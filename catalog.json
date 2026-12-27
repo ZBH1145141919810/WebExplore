@@ -1,0 +1,63 @@
+[
+  {
+    "id": "hguc-geara-doga-rezin",
+    "name": "基拉多加（雷兹专用）",
+    "english": "HGUC AMS-119 Geara Doga (Rezin Schnyder Custom)",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士高达 逆袭的夏亚",
+    "image": "/covers/hguc-geara-doga-rezin-flat.jpg",
+    "source": "Bandai Hobby China",
+    "sourceUrl": "https://www.bandaihobbysite.cn/index/index/detail/id/3452",
+    "match_all": [
+      ["基拉多加", "基拉德卡", "基拉·多加"],
+      ["雷兹", "雷将", "列兹", "专用"]
+    ],
+    "aliases": ["基拉多加", "基拉德卡", "雷兹", "列兹", "雷将", "geara doga", "rezin"]
+  },
+  {
+    "id": "hguc-zaku-ii-f2-zeon",
+    "name": "扎古 II F2（吉翁军样式）",
+    "english": "HGUC MS-06F2 Zaku II F2 Type (Zeon Ver.)",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士高达0083 星尘的回忆",
+    "image": "/covers/hguc-zaku-ii-f2-zeon-flat.jpg",
+    "source": "Bandai Hobby China",
+    "sourceUrl": "https://www.bandaihobbysite.cn/index/index/detail/id/3456",
+    "match_all": [
+      ["扎古", "渣古"],
+      ["F2", "吉翁", "吉分", "自护", "样式"]
+    ],
+    "aliases": ["扎古", "渣古", "扎古II", "F2", "吉翁", "吉分", "zeon", "zaku"]
+  },
+  {
+    "id": "hguc-gundam-tr-1-hazel-ii",
+    "name": "高达 TR-1 海兹尔 2 号机",
+    "english": "HGUC RX-121-2 Gundam TR-1 [Hazel II]",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "ADVANCE OF Z 在提坦斯的旗帜下",
+    "image": "/covers/hguc-gundam-tr-1-hazel-ii-flat.jpg",
+    "match_all": [
+      ["海兹尔", "黑兹尔", "TR-1", "TR1", "HAZEL"],
+      ["2号机", "二号机", "海兹尔2", "海兹尔Ⅱ", "II"]
+    ],
+    "aliases": ["海兹尔", "黑兹尔", "TR-1", "TR1", "Hazel", "2号机"]
+  },
+  {
+    "id": "hguc-gundam-ez8",
+    "name": "Ez-8 高达",
+    "english": "HGUC RX-79[G] Ez-8 Gundam Ez8",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士高达 第08MS小队",
+    "image": "/covers/hguc-gundam-ez8-flat.jpg",
+    "source": "Bandai Hobby China",
+    "sourceUrl": "https://www.bandaihobbysite.cn/index/index/detail/id/795",
+    "match_all": [
+      ["Ez-8", "EZ8", "Ez8", "伊兹8", "EZ-08"]
+    ],
+    "aliases": ["Ez-8", "EZ8", "Ez8", "伊兹8", "ez8"]
+  }
+]
