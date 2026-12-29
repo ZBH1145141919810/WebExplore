@@ -12165,3 +12165,88 @@ html[data-theme="dark"] .progress-step.is-done {
   color: #e7ecf3;
   background: rgba(255, 255, 255, 0.08);
 }
+
+.trash-list {
+  display: grid;
+  gap: 8px;
+}
+
+.trash-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.trash-item-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.trash-item-copy strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trash-item-copy span {
+  color: var(--muted-2);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.trash-item-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+@media (max-width: 520px) {
+  .trash-item {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .trash-item-actions {
+    justify-content: flex-end;
+  }
+}
+
+.status-detail-card {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.status-detail-note {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.status-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.status-detail-grid .field[hidden] {
+  display: none;
+}
+
+.ocr-item.is-imported {
+  opacity: 0.58;
+}
+
+@media (max-width: 520px) {
+  .status-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

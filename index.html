@@ -33,7 +33,7 @@
       if (savedLanguage === 'en') document.documentElement.lang = 'en';
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="styles.css?v=20261229k">
+  <link rel="stylesheet" href="styles.css?v=20261229l">
 </head>
 <body class="auth-pending">
   <a class="skip-link" href="#collection">跳转到收藏库</a>
@@ -815,6 +815,42 @@
     </div>
   </dialog>
 
+  <dialog class="modal status-detail-modal" id="statusDetailDialog" aria-labelledby="statusDetailTitle">
+    <form class="modal-card status-detail-card" id="statusDetailForm" novalidate>
+      <header class="modal-head">
+        <div>
+          <p class="modal-kicker">STATUS DETAILS / 购买与完成信息</p>
+          <h2 id="statusDetailTitle">确认状态信息</h2>
+        </div>
+        <button class="modal-close" type="button" data-close aria-label="关闭状态信息窗口">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <p class="status-detail-note" id="statusDetailNote"></p>
+        <div class="status-detail-grid">
+          <label class="field" id="statusPurchaseDateField" for="statusPurchaseDate">
+            <span>购买日期</span>
+            <input id="statusPurchaseDate" type="date">
+          </label>
+          <label class="field" id="statusPurchasePriceField" for="statusPurchasePrice">
+            <span>入手价 <small>¥</small></span>
+            <input id="statusPurchasePrice" type="number" min="0" step="0.01" inputmode="decimal" placeholder="选填">
+          </label>
+          <label class="field" id="statusBuildDateField" for="statusBuildDate">
+            <span>完成日期</span>
+            <input id="statusBuildDate" type="date">
+          </label>
+        </div>
+        <p class="settings-status" id="statusDetailError" role="status" hidden></p>
+      </div>
+      <footer class="modal-foot">
+        <button class="btn btn-ghost" type="button" data-close>取消</button>
+        <button class="btn btn-primary" id="statusDetailConfirm" type="submit">确认更新</button>
+      </footer>
+    </form>
+  </dialog>
+
   <dialog class="modal settings-modal" id="settingsDialog" aria-labelledby="settingsTitle">
     <div class="modal-card settings-card settings-hub-card">
       <header class="modal-head">
@@ -1063,6 +1099,20 @@
               <button class="btn btn-ghost btn-sm" id="mobileExportBtn" type="button">导出 JSON 备份</button>
               <button class="btn btn-ghost btn-sm" id="mobileImportBtn" type="button">导入 JSON 备份</button>
             </div>
+          </section>
+
+          <section class="settings-section">
+            <div class="profile-section-head">
+              <p class="section-kicker"><span>05</span> RECYCLE BIN</p>
+              <h3>回收站</h3>
+              <p>删除的模型档案会连同封面和照片保留 30 天，可随时恢复或彻底删除。</p>
+            </div>
+            <div class="trash-list" id="settingsTrashList"></div>
+            <div class="settings-actions">
+              <button class="btn btn-ghost btn-sm" id="settingsTrashRefreshBtn" type="button">刷新回收站</button>
+              <button class="btn btn-ghost btn-sm" id="settingsTrashClearBtn" type="button">清空回收站</button>
+            </div>
+            <p class="settings-status" id="settingsTrashStatus" role="status" hidden></p>
           </section>
         </section>
 
@@ -1483,7 +1533,7 @@
     <option value="其他作品"></option>
   </datalist>
 
-  <script src="app.js?v=20261229n" defer></script>
+  <script src="app.js?v=20261229p" defer></script>
 </body>
 </html>
 

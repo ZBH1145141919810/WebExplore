@@ -54,6 +54,7 @@
   const THEME_KEY = 'gunpla_theme';
   const FONT_SIZE_KEY = 'gunpla_font_size';
   const LANGUAGE_KEY = 'gunpla_language';
+  const COLLECTION_VIEW_KEY = 'gunpla_collection_view_return';
   const SERIES_QUICK_FILTERS = {
     UC: /机动战士高达$|机动战士Z高达|机动战士高达ZZ|逆袭的夏亚|独角兽|高达UC|\bNT\b|闪光的哈萨维|F91|V高达|0080|0083|08MS|THE ORIGIN|雷霆宙域|暮光|海盗|前哨战|MOON|MISSING LINK|ADVANCE OF Z|库库鲁斯|复仇的安魂曲|银灰的幻影|贝托蒂嘉/,
     SEED: /SEED|STARGAZER|FREEDOM/,
@@ -391,6 +392,7 @@
   let artSequence = 0;
   let urlPreviewTimer = null;
   let scrollTick = false;
+  let statusDetailResolver = null;
 
   const state = {
     kits: [],
@@ -401,6 +403,7 @@
     sort: 'newest',
     formMode: 'create',
     editingId: null,
+    editorLastStatus: 'backlog',
     draftRating: 0,
     draftImage: '',
     featuredId: null,
@@ -495,6 +498,7 @@
     buildSelectOptions();
     bindEvents();
     bindDialogBehavior();
+    bindStatusDetailEvents();
     bindAuthEvents();
     bindProfileEvents();
     bindSettingsEvents();
@@ -600,6 +604,7 @@
     setSyncStatus('local', '本地模式');
     configureAccountUi();
     renderAll();
+    restoreCollectionViewState();
     updateActiveNav();
     updateHeaderState();
 
@@ -637,6 +642,7 @@
     startPresenceHeartbeat();
     startSharedPolling();
     renderAll();
+    restoreCollectionViewState();
     updateActiveNav();
     window.setTimeout(maybeShowRotatePrompt, 700);
     updateHeaderState();
@@ -1240,7 +1246,10 @@
       loadPrivacySettings();
       loadBlockedUsers();
     }
-    if (selected === 'display') applyDisplayPreferences();
+    if (selected === 'display') {
+      applyDisplayPreferences();
+      loadTrashList();
+    }
   }
 
   /* -------------------------------------------------------
@@ -1743,6 +1752,95 @@
       if (els.modelsPrivacyStatus) setSettingsStatus(els.modelsPrivacyStatus, error.message || '隐私设置保存失败。', 'error');
       setSettingsStatus(els.circlePrivacyStatus, error.message || '隐私设置保存失败。', 'error');
       await loadPrivacySettings();
+    }
+  }
+
+  function renderTrashList(items) {
+    if (!els.settingsTrashList) return;
+    if (!items.length) {
+      els.settingsTrashList.innerHTML = '<p class="settings-empty-note">回收站是空的。</p>';
+      return;
+    }
+    els.settingsTrashList.innerHTML = items.map((item) => {
+      const grade = GRADES[item.grade] || GRADES.OTHER;
+      const status = STATUS[item.status] || STATUS.backlog;
+      return `
+        <article class="trash-item">
+          <div class="trash-item-copy">
+            <strong>${escapeHTML(item.name || '未命名机体')}</strong>
+            <span>${escapeHTML(grade.label)} · ${escapeHTML(item.scale || '无比例')} · ${escapeHTML(status.label)} · 照片 ${Number(item.photoCount) || 0} 张 · ${escapeHTML(formatSocialTime(item.deletedAt))}</span>
+          </div>
+          <div class="trash-item-actions">
+            <button class="btn btn-ghost btn-sm" type="button" data-trash-restore="${escapeHTML(item.trashId)}">恢复</button>
+            <button class="btn btn-ghost-danger btn-sm" type="button" data-trash-delete="${escapeHTML(item.trashId)}">彻底删除</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  async function loadTrashList() {
+    if (!els.settingsTrashList) return;
+    if (!isSharedMode()) {
+      els.settingsTrashList.innerHTML = '<p class="settings-empty-note">回收站适用于登录后的账户档案。</p>';
+      return;
+    }
+    els.settingsTrashList.innerHTML = '<p class="settings-empty-note">正在加载回收站…</p>';
+    try {
+      const payload = await apiRequest('/api/trash', { timeout: 12000 });
+      renderTrashList(Array.isArray(payload.items) ? payload.items : []);
+    } catch (error) {
+      if (error.status === 401) {
+        window.location.reload();
+        return;
+      }
+      els.settingsTrashList.innerHTML = `<p class="settings-empty-note">${escapeHTML(error.message || '回收站加载失败。')}</p>`;
+    }
+  }
+
+  async function restoreTrashItem(trashId) {
+    if (!trashId) return;
+    try {
+      const result = await apiRequest(`/api/trash/${encodeURIComponent(trashId)}/restore`, {
+        method: 'POST',
+        body: {},
+        expectedRevision: state.revision,
+        timeout: 30000,
+      });
+      if (state.lastDeleted && state.lastDeleted.trashId === trashId) state.lastDeleted = null;
+      applySharedArchive(result);
+      setSettingsStatus(els.settingsTrashStatus, '模型档案已恢复。');
+      await loadTrashList();
+      showToast('已从回收站恢复模型档案');
+    } catch (error) {
+      if (!(await recoverArchiveConflict(error))) {
+        setSettingsStatus(els.settingsTrashStatus, error.message || '恢复失败，请稍后重试。', 'error');
+      }
+      await loadTrashList();
+    }
+  }
+
+  async function deleteTrashItem(trashId) {
+    if (!trashId) return;
+    if (!window.confirm('彻底删除后将无法恢复，确定清除这条档案吗？')) return;
+    try {
+      const payload = await apiRequest(`/api/trash/${encodeURIComponent(trashId)}`, { method: 'DELETE', timeout: 12000 });
+      renderTrashList(Array.isArray(payload.items) ? payload.items : []);
+      setSettingsStatus(els.settingsTrashStatus, '回收站记录已彻底删除。');
+    } catch (error) {
+      setSettingsStatus(els.settingsTrashStatus, error.message || '删除失败，请稍后重试。', 'error');
+    }
+  }
+
+  async function clearTrash() {
+    if (!els.settingsTrashList) return;
+    if (!window.confirm('确定清空回收站吗？其中的模型档案和照片都将无法恢复。')) return;
+    try {
+      await apiRequest('/api/trash', { method: 'DELETE', timeout: 12000 });
+      renderTrashList([]);
+      setSettingsStatus(els.settingsTrashStatus, '回收站已清空。');
+    } catch (error) {
+      setSettingsStatus(els.settingsTrashStatus, error.message || '清空失败，请稍后重试。', 'error');
     }
   }
 
@@ -3644,6 +3742,10 @@
     els.exportBtn = byId('exportBtn');
     els.mobileImportBtn = byId('mobileImportBtn');
     els.mobileExportBtn = byId('mobileExportBtn');
+    els.settingsTrashList = byId('settingsTrashList');
+    els.settingsTrashRefreshBtn = byId('settingsTrashRefreshBtn');
+    els.settingsTrashClearBtn = byId('settingsTrashClearBtn');
+    els.settingsTrashStatus = byId('settingsTrashStatus');
     els.ocrBtn = byId('ocrBtn');
     els.ocrDialog = byId('ocrDialog');
     els.ocrDrop = byId('ocrDrop');
@@ -3736,6 +3838,18 @@
     els.confirmMessage = byId('confirmMessage');
     els.confirmCancel = byId('confirmCancel');
     els.confirmOk = byId('confirmOk');
+    els.statusDetailDialog = byId('statusDetailDialog');
+    els.statusDetailForm = byId('statusDetailForm');
+    els.statusDetailTitle = byId('statusDetailTitle');
+    els.statusDetailNote = byId('statusDetailNote');
+    els.statusPurchaseDateField = byId('statusPurchaseDateField');
+    els.statusPurchaseDate = byId('statusPurchaseDate');
+    els.statusPurchasePriceField = byId('statusPurchasePriceField');
+    els.statusPurchasePrice = byId('statusPurchasePrice');
+    els.statusBuildDateField = byId('statusBuildDateField');
+    els.statusBuildDate = byId('statusBuildDate');
+    els.statusDetailError = byId('statusDetailError');
+    els.statusDetailConfirm = byId('statusDetailConfirm');
 
     els.toast = byId('toast');
     els.toastMark = byId('toastMark');
@@ -5010,6 +5124,43 @@
     `;
   }
 
+  function askStatusDetails({ fromStatus, toStatus, kit = {} }) {
+    const needPurchase = fromStatus === 'wishlist' && toStatus !== 'wishlist';
+    const needBuild = toStatus === 'completed' && !kit.buildDate;
+    if (!needPurchase && !needBuild) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      if (statusDetailResolver) {
+        const previous = statusDetailResolver;
+        statusDetailResolver = null;
+        previous(null);
+      }
+      statusDetailResolver = resolve;
+      els.statusPurchaseDateField.hidden = !needPurchase;
+      els.statusPurchasePriceField.hidden = !needPurchase;
+      els.statusBuildDateField.hidden = !needBuild;
+      els.statusPurchaseDate.value = localISODate();
+      els.statusPurchasePrice.value = needPurchase && kit.price !== null && kit.price !== undefined
+        ? String(kit.price)
+        : '';
+      els.statusBuildDate.value = needBuild ? (kit.buildDate || localISODate()) : (kit.buildDate || '');
+      els.statusDetailTitle.textContent = needPurchase ? '确认购买信息' : '确认完成日期';
+      if (needPurchase && needBuild) {
+        els.statusDetailNote.textContent = '从愿望清单转为已完成，请确认实际购买日期、金额和完成日期。';
+      } else if (needPurchase) {
+        els.statusDetailNote.textContent = '从愿望清单转为已购买，请确认实际购买日期和金额。';
+      } else {
+        els.statusDetailNote.textContent = '将制作状态改为已完成，请确认完成日期。';
+      }
+      setSettingsStatus(els.statusDetailError, '');
+      openDialog(els.statusDetailDialog);
+      window.setTimeout(() => {
+        const first = [els.statusPurchaseDate, els.statusPurchasePrice, els.statusBuildDate]
+          .find((input) => input && !input.closest('.field').hidden);
+        first?.focus({ preventScroll: true });
+      }, 60);
+    });
+  }
+
   async function quickUpdateKit(kitId, patch) {
     const index = state.kits.findIndex((kit) => kit.id === kitId);
     if (index === -1 || quickSaving.has(kitId)) return;
@@ -5020,6 +5171,21 @@
     if (Object.prototype.hasOwnProperty.call(patch, 'status')) {
       if (!Object.prototype.hasOwnProperty.call(STATUS, patch.status)) return;
       nextPatch.status = patch.status;
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'purchaseDate')) {
+      nextPatch.purchaseDate = sanitizeDate(patch.purchaseDate);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'buildDate')) {
+      nextPatch.buildDate = sanitizeDate(patch.buildDate);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'price')) {
+      if (patch.price === null || patch.price === '') {
+        nextPatch.price = null;
+      } else {
+        const priceNumber = Number(patch.price);
+        if (!Number.isFinite(priceNumber) || priceNumber < 0) return;
+        nextPatch.price = Math.round(priceNumber * 100) / 100;
+      }
     }
     if (!Object.keys(nextPatch).length) return;
 
@@ -5292,9 +5458,52 @@
   /* -------------------------------------------------------
      Detail dialog
      ------------------------------------------------------- */
+  function saveCollectionViewState() {
+    try {
+      sessionStorage.setItem(COLLECTION_VIEW_KEY, JSON.stringify({
+        search: state.search,
+        grade: state.grade,
+        status: state.status,
+        sort: state.sort,
+        scrollY: window.scrollY || 0,
+        savedAt: Date.now(),
+      }));
+    } catch (error) {
+      // Ignore storage restrictions; returning to home still works.
+    }
+  }
+
+  function restoreCollectionViewState() {
+    let view = null;
+    try {
+      const raw = sessionStorage.getItem(COLLECTION_VIEW_KEY);
+      sessionStorage.removeItem(COLLECTION_VIEW_KEY);
+      if (raw) view = JSON.parse(raw);
+    } catch (error) {
+      view = null;
+    }
+    if (!view || typeof view !== 'object') return;
+    if (Number(view.savedAt) && Date.now() - Number(view.savedAt) > 30 * 60 * 1000) return;
+    const grades = ['all', ...Object.keys(GRADES)];
+    const statuses = ['all', ...Object.keys(STATUS)];
+    const sorts = ['newest', 'oldest', 'rating', 'price', 'name'];
+    state.search = typeof view.search === 'string' ? view.search : '';
+    state.grade = grades.includes(view.grade) ? view.grade : 'all';
+    state.status = statuses.includes(view.status) ? view.status : 'all';
+    state.sort = sorts.includes(view.sort) ? view.sort : 'newest';
+    els.searchInput.value = state.search;
+    els.gradeFilter.value = state.grade;
+    els.statusFilter.value = state.status;
+    els.sortFilter.value = state.sort;
+    renderCollection();
+    const scrollY = Math.max(0, Number(view.scrollY) || 0);
+    window.requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: 'auto' }));
+  }
+
   function openDetail(kitId) {
     const kit = state.kits.find((entry) => entry.id === kitId);
     if (!kit) return;
+    saveCollectionViewState();
     window.location.href = `/model/${encodeURIComponent(kit.id)}`;
   }
 
@@ -5359,6 +5568,7 @@
     const kit = kitId ? state.kits.find((entry) => entry.id === kitId) : null;
     state.formMode = kit ? 'edit' : 'create';
     state.editingId = kit ? kit.id : null;
+    state.editorLastStatus = kit ? kit.status : 'backlog';
     state.draftRating = kit ? kit.rating : 0;
     state.draftImage = kit ? safeImageUrl(kit.image) : '';
     const storedPhotos = kit && state.kitPhotos && state.kitPhotos[kit.id] ? state.kitPhotos[kit.id] : [];
@@ -5844,7 +6054,11 @@
           method: 'DELETE',
           expectedRevision: state.revision,
         });
-        state.lastDeleted = { kit: removed, index };
+        state.lastDeleted = {
+          kit: { ...removed, photos: state.kitPhotos[kitId] || [] },
+          index,
+          trashId: result && result.trashId ? result.trashId : '',
+        };
         closeDialog(els.detailDialog);
         closeDialog(els.editorDialog);
         applySharedArchive(result);
@@ -5880,15 +6094,21 @@
 
   async function undoDelete() {
     if (!state.lastDeleted) return;
-    const { kit, index } = state.lastDeleted;
+    const { kit, index, trashId } = state.lastDeleted;
 
     if (isSharedMode()) {
       try {
-        const result = await apiRequest(API_KITS, {
-          method: 'POST',
-          body: kit,
-          expectedRevision: state.revision,
-        });
+        const result = trashId
+          ? await apiRequest(`/api/trash/${encodeURIComponent(trashId)}/restore`, {
+            method: 'POST',
+            body: {},
+            expectedRevision: state.revision,
+          })
+          : await apiRequest(API_KITS, {
+            method: 'POST',
+            body: { ...kit, photos: state.kitPhotos[kit.id] || kit.photos || [] },
+            expectedRevision: state.revision,
+          });
         state.lastDeleted = null;
         applySharedArchive(result);
         showToast(`已恢复「${truncate(kit.name, 22)}」`);
@@ -6491,7 +6711,8 @@
     const failures = [];
     let conflictError = null;
     for (let index = 0; index < inputs.length; index += 1) {
-      const item = state.ocrItems[Number(inputs[index].dataset.ocrPick)];
+      const pick = inputs[index];
+      const item = state.ocrItems[Number(pick.dataset.ocrPick)];
       if (!item || !item.kit) continue;
       els.ocrStatus.textContent = `正在写入档案 ${index + 1}/${inputs.length}…`;
       try {
@@ -6504,6 +6725,11 @@
         const nextRevision = Number(snapshot && snapshot.revision);
         if (Number.isFinite(nextRevision)) state.revision = Math.max(0, Math.trunc(nextRevision));
         imported += 1;
+        item.selected = false;
+        item.imported = true;
+        pick.checked = false;
+        pick.disabled = true;
+        pick.closest('.ocr-item')?.classList.add('is-imported');
       } catch (error) {
         if (isArchiveConflict(error)) {
           conflictError = error;
@@ -6813,6 +7039,60 @@
     document.body.classList.toggle('modal-open', hasOpenDialog);
   }
 
+  function settleStatusDetails(result) {
+    const resolve = statusDetailResolver;
+    statusDetailResolver = null;
+    closeDialog(els.statusDetailDialog);
+    if (resolve) resolve(result);
+  }
+
+  function bindStatusDetailEvents() {
+    if (!els.statusDetailForm) return;
+    els.statusDetailForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const purchaseVisible = !els.statusPurchaseDateField.hidden;
+      const buildVisible = !els.statusBuildDateField.hidden;
+      const result = {};
+      if (purchaseVisible) {
+        const purchaseDate = els.statusPurchaseDate.value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(purchaseDate)) {
+          setSettingsStatus(els.statusDetailError, '请选择购买日期。', 'error');
+          els.statusPurchaseDate.focus({ preventScroll: true });
+          return;
+        }
+        result.purchaseDate = purchaseDate;
+        const priceRaw = els.statusPurchasePrice.value.trim();
+        if (priceRaw === '') {
+          result.price = null;
+        } else {
+          const priceNumber = Number(priceRaw);
+          if (!Number.isFinite(priceNumber) || priceNumber < 0) {
+            setSettingsStatus(els.statusDetailError, '请输入有效的入手价格。', 'error');
+            els.statusPurchasePrice.focus({ preventScroll: true });
+            return;
+          }
+          result.price = Math.round(priceNumber * 100) / 100;
+        }
+      }
+      if (buildVisible) {
+        const buildDate = els.statusBuildDate.value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(buildDate)) {
+          setSettingsStatus(els.statusDetailError, '请选择完成日期。', 'error');
+          els.statusBuildDate.focus({ preventScroll: true });
+          return;
+        }
+        result.buildDate = buildDate;
+      }
+      settleStatusDetails(result);
+    });
+    els.statusDetailDialog.addEventListener('close', () => {
+      if (!statusDetailResolver) return;
+      const resolve = statusDetailResolver;
+      statusDetailResolver = null;
+      resolve(null);
+    });
+  }
+
   function bindDialogBehavior() {
     document.querySelectorAll('dialog').forEach((dialog) => {
       dialog.addEventListener('click', (event) => {
@@ -6887,6 +7167,19 @@
     });
     if (els.mobileExportBtn) els.mobileExportBtn.addEventListener('click', () => els.exportBtn.click());
     if (els.mobileImportBtn) els.mobileImportBtn.addEventListener('click', () => els.importBtn.click());
+    if (els.settingsTrashRefreshBtn) els.settingsTrashRefreshBtn.addEventListener('click', loadTrashList);
+    if (els.settingsTrashClearBtn) els.settingsTrashClearBtn.addEventListener('click', clearTrash);
+    if (els.settingsTrashList) {
+      els.settingsTrashList.addEventListener('click', (event) => {
+        const restoreButton = event.target.closest('[data-trash-restore]');
+        if (restoreButton) {
+          restoreTrashItem(restoreButton.dataset.trashRestore);
+          return;
+        }
+        const deleteButton = event.target.closest('[data-trash-delete]');
+        if (deleteButton) deleteTrashItem(deleteButton.dataset.trashDelete);
+      });
+    }
     els.importFile.addEventListener('change', (event) => {
       const file = event.target.files && event.target.files[0];
       if (file) handleImportFile(file);
@@ -6935,7 +7228,7 @@
         const selection = window.getSelection ? String(window.getSelection() || '') : '';
         if (selection) return;
         const pick = row.querySelector('input[data-ocr-pick]');
-        if (!pick) return;
+        if (!pick || pick.disabled) return;
         pick.checked = !pick.checked;
         const index = Number(pick.dataset.ocrPick);
         if (state.ocrItems[index]) state.ocrItems[index].selected = pick.checked;
@@ -7006,13 +7299,33 @@
       openDetail(card.dataset.id);
     });
 
-    els.collectionGrid.addEventListener('change', (event) => {
+    els.collectionGrid.addEventListener('change', async (event) => {
       const select = event.target.closest('[data-quick-status]');
       if (!select) return;
       event.stopPropagation();
       const card = select.closest('.kit-card');
       if (!card) return;
-      quickUpdateKit(card.dataset.id, { status: select.value });
+      const kit = state.kits.find((entry) => entry.id === card.dataset.id);
+      if (!kit) return;
+      const nextStatus = select.value;
+      const previousStatus = kit.status;
+      if (nextStatus === previousStatus) return;
+      const details = await askStatusDetails({
+        fromStatus: previousStatus,
+        toStatus: nextStatus,
+        kit,
+      });
+      if (details === null && (
+        (previousStatus === 'wishlist' && nextStatus !== 'wishlist')
+        || (nextStatus === 'completed' && !kit.buildDate)
+      )) {
+        select.value = previousStatus;
+        return;
+      }
+      quickUpdateKit(card.dataset.id, {
+        status: nextStatus,
+        ...(details || {}),
+      });
     });
 
     els.collectionGrid.addEventListener('keydown', (event) => {
@@ -7086,6 +7399,36 @@
     els.scaleInput.addEventListener('change', () => {
       if (!state.draftImage) updateCoverPreview();
       updateDuplicateWarning();
+    });
+
+    els.statusInput.addEventListener('change', async () => {
+      const nextStatus = els.statusInput.value;
+      const previousStatus = state.editorLastStatus || 'backlog';
+      if (nextStatus === previousStatus) return;
+      if (previousStatus === 'wishlist' && nextStatus !== 'wishlist') {
+        const priceRaw = els.priceInput.value.trim();
+        const priceNumber = Number(priceRaw);
+        const details = await askStatusDetails({
+          fromStatus: previousStatus,
+          toStatus: nextStatus,
+          kit: {
+            buildDate: els.buildDateInput.value,
+            price: priceRaw !== '' && Number.isFinite(priceNumber) ? priceNumber : null,
+          },
+        });
+        if (!details) {
+          els.statusInput.value = previousStatus;
+          return;
+        }
+        if (details.purchaseDate) els.purchaseDateInput.value = details.purchaseDate;
+        if (Object.prototype.hasOwnProperty.call(details, 'price')) {
+          els.priceInput.value = details.price === null ? '' : String(details.price);
+        }
+        if (details.buildDate) els.buildDateInput.value = details.buildDate;
+      } else if (nextStatus === 'completed' && !els.buildDateInput.value) {
+        els.buildDateInput.value = localISODate();
+      }
+      state.editorLastStatus = els.statusInput.value;
     });
 
     els.notesInput.addEventListener('input', () => {
@@ -7365,7 +7708,7 @@
   }
 
   function serialFor(kit) {
-    const seed = hashString(`${kit.id || ''}|${kit.name || ''}`);
+    const seed = hashString(kit.id || '');
     return String((seed % 900) + 100);
   }
 

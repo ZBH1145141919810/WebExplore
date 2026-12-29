@@ -61,6 +61,8 @@ OCR_CONTENT_TYPES = {
     "image/tiff": ".tif",
 }
 MAX_KITS = 500
+MAX_TRASH_ITEMS = 50
+TRASH_TTL_SECONDS = 30 * 24 * 60 * 60
 MAX_IMAGE_CHARS = 8 * 1024 * 1024
 PBKDF2_ITERATIONS = 260_000
 SESSION_MAX_AGE = 30 * 24 * 60 * 60
@@ -1500,6 +1502,7 @@ class ArchiveStore:
 
     def __init__(self, archive_path: Path, initial_archive: object | None = None) -> None:
         self.archive_path = Path(archive_path)
+        self.trash_path = self.archive_path.with_name("trash.json")
         self.lock = threading.RLock()
         self.archive_path.parent.mkdir(parents=True, exist_ok=True)
         self.archive = self._load_or_initialize(initial_archive)
@@ -1580,6 +1583,108 @@ class ArchiveStore:
         current = int(self.archive.get("revision", 0))
         if expected_revision != current:
             raise ApiError(409, "数据已在其他设备更新，请刷新最新版本后重试。")
+
+    def _load_trash(self) -> dict:
+        if not self.trash_path.exists():
+            return {"version": 1, "items": []}
+        try:
+            raw = load_json(self.trash_path)
+        except (OSError, ValueError, json.JSONDecodeError):
+            return {"version": 1, "items": []}
+        raw_items = raw.get("items") if isinstance(raw, dict) else None
+        if not isinstance(raw_items, list):
+            return {"version": 1, "items": []}
+        now = time.time()
+        items = []
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            kit = item.get("kit")
+            if not isinstance(kit, dict) or not str(kit.get("id") or "").strip():
+                continue
+            try:
+                deleted_epoch = float(item.get("deletedAtEpoch") or 0)
+            except (TypeError, ValueError):
+                deleted_epoch = 0
+            if deleted_epoch and now - deleted_epoch > TRASH_TTL_SECONDS:
+                continue
+            trash_id = str(item.get("trashId") or "").strip()
+            if not trash_id:
+                continue
+            items.append({
+                "trashId": trash_id,
+                "deletedAt": str(item.get("deletedAt") or now_iso()),
+                "deletedAtEpoch": deleted_epoch,
+                "originalIndex": max(0, int(item.get("originalIndex") or 0)),
+                "kit": copy.deepcopy(kit),
+            })
+        items = items[:MAX_TRASH_ITEMS]
+        return {"version": 1, "items": items}
+
+    def _persist_trash(self, trash: dict) -> None:
+        try:
+            write_json_atomic(self.trash_path, trash)
+        except OSError as error:
+            raise ApiError(500, "回收站保存失败，请检查磁盘空间或权限。") from error
+
+    def trash_list(self) -> list[dict]:
+        with self.lock:
+            trash = self._load_trash()
+            result = []
+            for item in trash["items"]:
+                kit = item["kit"]
+                photos = kit.get("photos") if isinstance(kit.get("photos"), list) else []
+                result.append({
+                    "trashId": item["trashId"],
+                    "deletedAt": item["deletedAt"],
+                    "id": kit.get("id", ""),
+                    "name": kit.get("name", ""),
+                    "grade": kit.get("grade", "OTHER"),
+                    "scale": kit.get("scale", ""),
+                    "series": kit.get("series", ""),
+                    "status": kit.get("status", "backlog"),
+                    "photoCount": len(photos),
+                })
+            return result
+
+    def restore_trash(self, trash_id: str, expected_revision: int | None = None) -> dict:
+        with self.lock:
+            self._assert_expected_revision(expected_revision)
+            trash = self._load_trash()
+            index = next((i for i, item in enumerate(trash["items"]) if item["trashId"] == trash_id), None)
+            if index is None:
+                raise ApiError(404, "回收站中找不到这条档案，可能已恢复或已清除。")
+            item = trash["items"].pop(index)
+            kit = copy.deepcopy(item["kit"])
+            kit_id = str(kit.get("id") or "")
+            if any(existing.get("id") == kit_id for existing in self.archive["kits"]):
+                trash["items"].insert(index, item)
+                raise ApiError(409, "相同的机体档案已经存在。")
+            kits = list(self.archive["kits"])
+            kits.insert(min(max(0, int(item.get("originalIndex") or 0)), len(kits)), kit)
+            self._persist_trash(trash)
+            try:
+                return self._commit(kits)
+            except ApiError:
+                trash["items"].insert(index, item)
+                try:
+                    self._persist_trash(trash)
+                except ApiError:
+                    pass
+                raise
+
+    def purge_trash(self, trash_id: str) -> None:
+        with self.lock:
+            trash = self._load_trash()
+            index = next((i for i, item in enumerate(trash["items"]) if item["trashId"] == trash_id), None)
+            if index is None:
+                raise ApiError(404, "回收站中找不到这条档案。")
+            trash["items"].pop(index)
+            self._persist_trash(trash)
+
+    def clear_trash(self) -> None:
+        with self.lock:
+            self._persist_trash({"version": 1, "items": []})
 
     def _commit(self, kits: list[dict]) -> dict:
         revision = int(self.archive.get("revision", 0)) + 1
@@ -1703,8 +1808,21 @@ class ArchiveStore:
             if status not in STATUS_KEYS:
                 raise ApiError(400, "制作状态不正确。")
             patch["status"] = status
+        if "purchaseDate" in payload:
+            patch["purchaseDate"] = normalize_date(payload.get("purchaseDate"))
+        if "buildDate" in payload:
+            patch["buildDate"] = normalize_date(payload.get("buildDate"))
+        if "price" in payload:
+            raw_price = payload.get("price")
+            if raw_price in (None, ""):
+                patch["price"] = None
+            else:
+                try:
+                    patch["price"] = max(0, min(99_999_999, round(float(raw_price), 2)))
+                except (TypeError, ValueError) as error:
+                    raise ApiError(400, "入手价格式不正确。") from error
         if not patch:
-            raise ApiError(400, "没有可修改的评分或状态。")
+            raise ApiError(400, "没有可修改的字段。")
         with self.lock:
             self._assert_expected_revision(expected_revision)
             for index, existing in enumerate(self.archive["kits"]):
@@ -1721,6 +1839,9 @@ class ArchiveStore:
                         "id": kit_id,
                         "rating": kit.get("rating", 0),
                         "status": kit.get("status", "backlog"),
+                        "purchaseDate": kit.get("purchaseDate", ""),
+                        "buildDate": kit.get("buildDate", ""),
+                        "price": kit.get("price"),
                         "updatedAt": kit.get("updatedAt", ""),
                     },
                     "revision": archive["revision"],
@@ -1744,10 +1865,32 @@ class ArchiveStore:
     def delete(self, kit_id: str, expected_revision: int | None = None) -> dict:
         with self.lock:
             self._assert_expected_revision(expected_revision)
-            kits = [kit for kit in self.archive["kits"] if kit["id"] != kit_id]
-            if len(kits) == len(self.archive["kits"]):
+            found_index = next((i for i, kit in enumerate(self.archive["kits"]) if kit["id"] == kit_id), None)
+            if found_index is None:
                 raise ApiError(404, "这条档案不存在，可能已在其他设备删除。")
-            return self._commit(kits)
+            existing = self.archive["kits"][found_index]
+            trash = self._load_trash()
+            trash_id = f"trash-{uuid.uuid4().hex}"
+            trash["items"].insert(0, {
+                "trashId": trash_id,
+                "deletedAt": now_iso(),
+                "deletedAtEpoch": time.time(),
+                "originalIndex": found_index,
+                "kit": copy.deepcopy(existing),
+            })
+            trash["items"] = trash["items"][:MAX_TRASH_ITEMS]
+            self._persist_trash(trash)
+            kits = [kit for kit in self.archive["kits"] if kit["id"] != kit_id]
+            try:
+                archive = self._commit(kits)
+            except ApiError:
+                trash["items"] = [item for item in trash["items"] if item["trashId"] != trash_id]
+                try:
+                    self._persist_trash(trash)
+                except ApiError:
+                    pass
+                raise
+            return {**archive, "trashId": trash_id}
 
     def replace(self, raw_kits: object, expected_revision: int | None = None) -> dict:
         if not isinstance(raw_kits, list):
@@ -3314,6 +3457,35 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
             if method == "GET" and path == "/api/archive/revision":
                 self._send_json({"ok": True, **store.revision()})
                 return
+
+            if method == "GET" and path == "/api/trash":
+                self._send_json({"ok": True, "items": store.trash_list()})
+                return
+
+            if method == "DELETE" and path == "/api/trash":
+                self._assert_same_origin()
+                store.clear_trash()
+                self._send_json({"ok": True, "items": []})
+                return
+
+            if path.startswith("/api/trash/"):
+                remainder = unquote(path[len("/api/trash/"):]).strip("/")
+                if method == "POST" and remainder.endswith("/restore"):
+                    self._assert_same_origin()
+                    trash_id = remainder[:-len("/restore")].strip("/")
+                    if not trash_id:
+                        raise ApiError(400, "缺少回收站记录编号。")
+                    self._read_json()
+                    archive = store.restore_trash(trash_id, expected_revision=self._expected_revision())
+                    self._send_json({"ok": True, **archive})
+                    return
+                if method == "DELETE" and "/" not in remainder:
+                    self._assert_same_origin()
+                    if not remainder:
+                        raise ApiError(400, "缺少回收站记录编号。")
+                    store.purge_trash(remainder)
+                    self._send_json({"ok": True, "items": store.trash_list()})
+                    return
 
             if path.startswith("/api/archive/import/"):
                 self._handle_archive_import(method, path, user, store)

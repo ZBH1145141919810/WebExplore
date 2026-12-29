@@ -85,7 +85,7 @@
   }
 
   function serialFor(kit) {
-    return String((hashString(`${kit.id || ''}|${kit.name || ''}`) % 900) + 100);
+    return String((hashString(kit.id || '') % 900) + 100);
   }
 
   function starsMarkup(rating) {
