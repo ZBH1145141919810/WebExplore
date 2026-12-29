@@ -1016,3 +1016,47 @@ button { font: inherit; cursor: pointer; }
 .model-cover-watermark {
   z-index: 2;
 }
+
+.model-progress {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.model-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: .06em;
+}
+
+.model-progress-head b {
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.model-progress .progress-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.model-progress .progress-step {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.model-progress .progress-step.is-done {
+  border-color: rgba(23, 23, 23, .18);
+  color: var(--text);
+  background: rgba(23, 23, 23, .05);
+}

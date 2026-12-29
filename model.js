@@ -154,6 +154,7 @@
           <small>ADD COVER IMAGE</small>
         </div>`;
     const rating = Number(kit.rating) || 0;
+    const progress = Array.isArray(kit.progress) ? kit.progress : [];
     el('modelHero').innerHTML = `
       <div class="model-hero">
         <div class="model-cover-card">
@@ -187,6 +188,10 @@
             <div class="model-spec"><span>BUILD / 完成日期</span><strong>${formatDate(kit.buildDate)}</strong></div>
             <div class="model-spec"><span>PRICE / 入手价</span><strong class="is-price">${kit.price === null || kit.price === undefined ? '未记录' : formatMoney(kit.price)}</strong></div>
             <div class="model-spec"><span>CHANNEL / 购买渠道</span><strong>${escapeHTML(kit.channel || '未记录')}</strong></div>
+          </div>
+          <div class="model-progress">
+            <div class="model-progress-head"><span>PROGRESS / 制作进度</span><b>${progress.length ? `${progress.length} / 6` : '未记录'}</b></div>
+            <div class="progress-steps">${['素组', '打磨', '喷涂', '渗线', '水贴', '消光'].map((stage) => `<span class="progress-step${progress.includes(stage) ? ' is-done' : ''}">${stage}</span>`).join('')}</div>
           </div>
           <div class="model-file-meta">
             <span>档案位置 <b>第 ${index + 1} / ${total} 台</b></span>

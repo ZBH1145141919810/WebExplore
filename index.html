@@ -33,7 +33,7 @@
       if (savedLanguage === 'en') document.documentElement.lang = 'en';
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="styles.css?v=20261203j">
+  <link rel="stylesheet" href="styles.css?v=20261229k">
 </head>
 <body class="auth-pending">
   <a class="skip-link" href="#collection">跳转到收藏库</a>
@@ -236,8 +236,6 @@
               </div>
             </div>
             <button class="account-menu-settings" id="profileBtn" type="button">个人中心</button>
-            <button class="account-menu-settings account-menu-mobile-only" id="mobileImportBtn" type="button">导入 JSON 备份</button>
-            <button class="account-menu-settings account-menu-mobile-only" id="mobileExportBtn" type="button">导出 JSON 备份</button>
             <button class="account-menu-logout" id="logoutBtn" type="button">退出登录</button>
           </div>
         </div>
@@ -621,6 +619,7 @@
             <span>机体名称 <em>*</em></span>
             <input id="nameInput" type="text" maxlength="60" placeholder="例如：RX-78-2 高达 Ver.3.0" autocomplete="off" required>
           </label>
+          <p class="duplicate-warning" id="duplicateWarning" role="status" hidden></p>
 
           <label class="field" for="gradeInput">
             <span>级别</span>
@@ -644,6 +643,18 @@
             <span>制作状态</span>
             <select id="statusInput"></select>
           </label>
+
+          <div class="field field-full">
+            <span class="field-label">制作进度 <small>可多选</small></span>
+            <div class="progress-options" id="progressOptions" role="group" aria-label="制作进度">
+              <label class="progress-option"><input type="checkbox" data-progress-stage="素组"><span>素组</span></label>
+              <label class="progress-option"><input type="checkbox" data-progress-stage="打磨"><span>打磨</span></label>
+              <label class="progress-option"><input type="checkbox" data-progress-stage="喷涂"><span>喷涂</span></label>
+              <label class="progress-option"><input type="checkbox" data-progress-stage="渗线"><span>渗线</span></label>
+              <label class="progress-option"><input type="checkbox" data-progress-stage="水贴"><span>水贴</span></label>
+              <label class="progress-option"><input type="checkbox" data-progress-stage="消光"><span>消光</span></label>
+            </div>
+          </div>
 
           <div class="field field-full">
             <span class="field-label">我的评分 <small id="ratingReadout">未评分</small></span>
@@ -957,6 +968,11 @@
               <span>允许他人查看我的模型圈</span>
             </label>
             <p class="settings-status" id="circlePrivacyStatus" role="status" hidden></p>
+            <label class="settings-switch">
+              <input id="modelsVisibleToggle" type="checkbox" checked>
+              <span>允许好友查看我的模型档案</span>
+            </label>
+            <p class="settings-status" id="modelsPrivacyStatus" role="status" hidden></p>
           </section>
 
           <section class="settings-section">
@@ -1035,6 +1051,18 @@
             </div>
             <p class="settings-status" id="landscapeStatus" role="status" hidden></p>
             <p class="landscape-note" id="landscapeSupportNote">网页无法在没有用户操作的情况下强制旋转设备，请使用下方按钮或在首次触摸时自动尝试。</p>
+          </section>
+
+          <section class="settings-section">
+            <div class="profile-section-head">
+              <p class="section-kicker"><span>04</span> DATA BACKUP</p>
+              <h3>数据备份</h3>
+              <p>导出当前账户的全部模型档案，或从 JSON 备份恢复。较大的备份会自动分批上传。</p>
+            </div>
+            <div class="settings-actions">
+              <button class="btn btn-ghost btn-sm" id="mobileExportBtn" type="button">导出 JSON 备份</button>
+              <button class="btn btn-ghost btn-sm" id="mobileImportBtn" type="button">导入 JSON 备份</button>
+            </div>
           </section>
         </section>
 
@@ -1455,7 +1483,7 @@
     <option value="其他作品"></option>
   </datalist>
 
-  <script src="app.js?v=20261203m" defer></script>
+  <script src="app.js?v=20261229n" defer></script>
 </body>
 </html>
 

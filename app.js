@@ -9,6 +9,8 @@
   const DATA_VERSION = 1;
   const MAX_NOTES = 240;
   const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+  const MAX_IMPORT_FILE_BYTES = 64 * 1024 * 1024;
+  const MAX_IMPORT_CHUNK_BYTES = 4 * 1024 * 1024;
   const API_ARCHIVE = '/api/archive';
   const API_ARCHIVE_REVISION = '/api/archive/revision';
   const API_KITS = '/api/kits';
@@ -60,7 +62,7 @@
     创战: /创战|创形|模型战士|高达模型君/,
     铁血: /铁血的奥尔芬斯/,
   };
-  const SHARED_POLL_MS = 12000;
+  const SHARED_POLL_MS = 6000;
   const FLASH_KEY = 'gunpla.flash';
   const COVER_CACHE_VERSION = '20261029k';
   const OFFICIAL_SERIES = [
@@ -154,6 +156,26 @@
   };
   const STATUS_FORM_ORDER = ['wishlist', 'backlog', 'building', 'completed'];
   const STATUS_STATS_ORDER = ['completed', 'building', 'backlog', 'wishlist'];
+  const PROGRESS_STAGES = ['素组', '打磨', '喷涂', '渗线', '水贴', '消光'];
+  const SEARCH_ALIASES = [
+    ['独角兽', 'unicorn'],
+    ['报丧女妖', 'banshee'],
+    ['强袭自由', 'strike freedom'],
+    ['自由高达', 'freedom'],
+    ['能天使', 'exia'],
+    ['沙扎比', 'sazabi'],
+    ['海牛', 'hi-nu'],
+    ['牛高达', 'nu gundam'],
+    ['扎古', 'zaku'],
+    ['卡碧尼', 'qubeley'],
+    ['飞翼', 'wing'],
+    ['异端', 'astray'],
+    ['新安洲', 'sinanju'],
+    ['刹帝利', 'kshatriya'],
+    ['ν高达', 'nu gundam'],
+    ['ν敢达', 'nu gundam'],
+    ['高达', 'gundam'],
+  ];
 
   const SCALES = ['1/144', '1/100', '1/60', '1/48', '1/35', '无比例'];
 
@@ -1122,6 +1144,7 @@
       if (button) deleteManagedCirclePost(button.dataset.managePostDelete);
     });
     els.circleVisibleToggle.addEventListener('change', saveCirclePrivacy);
+    if (els.modelsVisibleToggle) els.modelsVisibleToggle.addEventListener('change', saveCirclePrivacy);
     els.blockedUsersList.addEventListener('click', (event) => {
       const button = event.target.closest('[data-unblock-user]');
       if (button) unblockUser(button.dataset.unblockUser);
@@ -1530,7 +1553,7 @@
     },
     {
       keys: ['模型圈', '好友', '隐私', '拉黑', '举报', '权限'],
-      answer: '在「设置 → 模型圈与好友」中可以删除自己的动态、关闭好友查看模型圈、查看拉黑列表。好友主页提供举报和拉黑入口。',
+      answer: '在「设置 → 模型圈与好友」中可以分别关闭模型圈与模型档案的好友查看权限、删除自己的动态、查看拉黑列表。模型档案权限关闭后，好友无法查看已审核模型的照片和制作笔记。好友主页提供举报和拉黑入口。',
     },
     {
       keys: ['深色', '暗色', '主题', '字号', '字体', '语言', '翻译', '显示'],
@@ -1546,7 +1569,7 @@
     },
     {
       keys: ['备份', '导出', '导入', '数据'],
-      answer: '收藏库工具栏提供 JSON 导出和导入备份。建议定期导出，避免浏览器或服务器数据丢失。',
+      answer: '在「设置 → 界面与显示 → 数据备份」中可以导出和导入 JSON 备份；工具栏也保留快捷按钮。建议定期导出，避免浏览器或服务器数据丢失。较大的备份会自动分批上传恢复。',
     },
     {
       keys: ['反馈', '人工', '客服', '建议'],
@@ -1681,7 +1704,9 @@
   async function loadPrivacySettings() {
     try {
       const payload = await apiRequest(API_AUTH_PRIVACY, { timeout: 15000 });
-      els.circleVisibleToggle.checked = payload.privacy ? payload.privacy.showCircleToFriends !== false : true;
+      const privacy = payload.privacy || {};
+      els.circleVisibleToggle.checked = privacy.showCircleToFriends !== false;
+      if (els.modelsVisibleToggle) els.modelsVisibleToggle.checked = privacy.showModelsToFriends !== false;
     } catch (error) {
       setSettingsStatus(els.circlePrivacyStatus, error.message || '隐私设置加载失败。', 'error');
     }
@@ -1691,14 +1716,31 @@
     try {
       const payload = await apiRequest(API_AUTH_PRIVACY, {
         method: 'PUT',
-        body: { showCircleToFriends: els.circleVisibleToggle.checked },
+        body: {
+          showCircleToFriends: els.circleVisibleToggle.checked,
+          showModelsToFriends: els.modelsVisibleToggle ? els.modelsVisibleToggle.checked : true,
+        },
         timeout: 15000,
       });
-      els.circleVisibleToggle.checked = payload.privacy.showCircleToFriends !== false;
-      setSettingsStatus(els.circlePrivacyStatus, payload.privacy.showCircleToFriends
-        ? '其他用户现在可以在胶友模型圈和好友模型圈看到你的动态。'
-        : '已关闭：你的动态不会出现在胶友模型圈和好友模型圈。');
+      const privacy = payload.privacy || {};
+      els.circleVisibleToggle.checked = privacy.showCircleToFriends !== false;
+      if (els.modelsVisibleToggle) els.modelsVisibleToggle.checked = privacy.showModelsToFriends !== false;
+      setSettingsStatus(
+        els.circlePrivacyStatus,
+        privacy.showCircleToFriends
+          ? '其他用户现在可以在胶友模型圈和好友模型圈看到你的动态。'
+          : '已关闭：你的动态不会出现在胶友模型圈和好友模型圈。',
+      );
+      if (els.modelsPrivacyStatus) {
+        setSettingsStatus(
+          els.modelsPrivacyStatus,
+          privacy.showModelsToFriends !== false
+            ? '好友现在可以查看你已审核的模型档案、照片和制作笔记。'
+            : '已关闭：好友无法查看你的模型档案、照片和制作笔记。',
+        );
+      }
     } catch (error) {
+      if (els.modelsPrivacyStatus) setSettingsStatus(els.modelsPrivacyStatus, error.message || '隐私设置保存失败。', 'error');
       setSettingsStatus(els.circlePrivacyStatus, error.message || '隐私设置保存失败。', 'error');
       await loadPrivacySettings();
     }
@@ -2523,6 +2565,8 @@
       state.friendModelsHasMore = false;
       const friend = payload.friend;
       const circleVisible = payload.circleVisible !== false;
+      const modelsVisible = payload.modelsVisible !== false;
+      if (view === 'models' && !modelsVisible) view = 'circle';
       els.friendProfileContent.innerHTML = `
         <button class="text-btn friend-profile-back" type="button" data-friend-back>← 返回好友列表</button>
         <header class="friend-profile-head">
@@ -2540,7 +2584,7 @@
         </header>
         <div class="friend-profile-tabs" role="tablist" aria-label="好友内容">
           <button class="friend-profile-tab is-active" type="button" data-friend-view="circle" role="tab" aria-selected="true">模型圈 <b>${state.friendProfilePosts.length}</b></button>
-          <button class="friend-profile-tab" type="button" data-friend-view="models" role="tab" aria-selected="false">模型档案 <b data-friend-model-count>${state.friendModelsTotal}</b></button>
+          <button class="friend-profile-tab" type="button" data-friend-view="models" role="tab" aria-selected="false" ${modelsVisible ? '' : 'disabled'}>模型档案 <b data-friend-model-count>${state.friendModelsTotal}</b></button>
         </div>
         <div data-friend-panel="circle">
           ${circleVisible
@@ -2549,13 +2593,15 @@
             : '<div class="social-empty friend-circle-private">对方已关闭好友查看模型圈。</div>'}
         </div>
         <div data-friend-panel="models" hidden>
-          <div id="friendProfileModels"><p class="social-empty">点击「模型档案」页签加载对方模型。</p></div>
+          ${modelsVisible
+            ? '<div id="friendProfileModels"><p class="social-empty">点击「模型档案」页签加载对方模型。</p></div>'
+            : '<div class="social-empty friend-models-private">对方已关闭模型档案查看权限。</div>'}
         </div>
       `;
       if (circleVisible) {
         renderSocialPostCards(payload.posts, document.getElementById('friendProfileFeed'), { allowDelete: false });
       }
-      if (view === 'models') {
+      if (view === 'models' && modelsVisible) {
         const modelsTab = els.friendProfileContent.querySelector('[data-friend-view="models"]');
         if (modelsTab) modelsTab.click();
       }
@@ -2642,6 +2688,13 @@
     }).join('')}</div>`;
   }
 
+  function progressStepsMarkup(stages) {
+    const selected = new Set(Array.isArray(stages) ? stages : []);
+    return `<div class="progress-steps">${PROGRESS_STAGES.map((stage) => (
+      `<span class="progress-step${selected.has(stage) ? ' is-done' : ''}">${escapeHTML(stage)}</span>`
+    )).join('')}</div>`;
+  }
+
   async function openFriendModelDetail(friendId, kitId) {
     if (!friendId || !kitId) return;
     els.detailContent.innerHTML = '<p class="social-empty">正在加载好友模型档案…</p>';
@@ -2673,6 +2726,7 @@
               <div class="spec-item"><span>BUILD / 完成日期</span><strong>${escapeHTML(model.buildDate || '—')}</strong></div>
               <div class="spec-item"><span>UPDATED / 最近更新</span><strong>${escapeHTML(formatSocialTime(model.updatedAt || model.createdAt))}</strong></div>
             </div>
+            <div class="detail-progress"><h4>PROGRESS / 制作进度</h4>${progressStepsMarkup(model.progress)}</div>
             <div class="detail-notes"><h4>NOTES / 制作笔记</h4><p class="${model.notes ? '' : 'is-empty'}">${escapeHTML(model.notes || '对方没有留下制作笔记。')}</p></div>
             ${photos.length ? `<div class="detail-gallery"><h4>PHOTOS / 模型照片</h4><div class="detail-gallery-grid">${photos.map((photo, index) => `<button type="button" data-friend-kit-photo="${index}" aria-label="查看第 ${index + 1} 张照片"><img src="${escapeHTML(photo)}" alt="模型照片 ${index + 1}" loading="lazy" decoding="async"></button>`).join('')}</div></div>` : ''}
           </div>
@@ -3424,6 +3478,8 @@
     els.settingsRefreshCircleBtn = byId('settingsRefreshCircleBtn');
     els.circleVisibleToggle = byId('circleVisibleToggle');
     els.circlePrivacyStatus = byId('circlePrivacyStatus');
+    els.modelsVisibleToggle = byId('modelsVisibleToggle');
+    els.modelsPrivacyStatus = byId('modelsPrivacyStatus');
     els.blockedUsersList = byId('blockedUsersList');
     els.languageSelect = byId('languageSelect');
     els.translationInput = byId('translationInput');
@@ -3654,6 +3710,8 @@
     els.coverUrl = byId('coverUrl');
     els.coverFeedback = byId('coverFeedback');
     els.nameInput = byId('nameInput');
+    els.duplicateWarning = byId('duplicateWarning');
+    els.progressOptions = byId('progressOptions');
     els.gradeInput = byId('gradeInput');
     els.scaleInput = byId('scaleInput');
     els.seriesInput = byId('seriesInput');
@@ -4124,15 +4182,20 @@
     return state.mode === 'shared';
   }
 
-  async function apiRequest(path, { method = 'GET', body = null, timeout = 15000 } = {}) {
+  async function apiRequest(path, { method = 'GET', body = null, timeout = 15000, expectedRevision = null } = {}) {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeout);
     try {
+      const headers = {};
+      if (body !== null) headers['Content-Type'] = 'application/json';
+      if (expectedRevision !== null && expectedRevision !== undefined) {
+        headers['X-Expected-Revision'] = String(expectedRevision);
+      }
       const response = await fetch(path, {
         method,
         cache: 'no-store',
         signal: controller.signal,
-        headers: body !== null ? { 'Content-Type': 'application/json' } : undefined,
+        headers: Object.keys(headers).length ? headers : undefined,
         body: body !== null ? JSON.stringify(body) : undefined,
       });
 
@@ -4216,6 +4279,22 @@
     setSyncStatus('shared', '账户同步');
     if (render) renderAll();
     return next;
+  }
+
+  function isArchiveConflict(error) {
+    return Boolean(error && error.status === 409 && /其他设备/.test(String(error.message || '')));
+  }
+
+  async function recoverArchiveConflict(error) {
+    if (!isArchiveConflict(error)) return false;
+    showToast('数据已在其他设备更新，正在加载最新版本，请确认后重试。', { type: 'error', duration: 7000 });
+    try {
+      const payload = await apiRequest(API_ARCHIVE, { timeout: 12000 });
+      applySharedArchive(payload);
+    } catch (syncError) {
+      console.warn('Conflict refresh failed.', syncError);
+    }
+    return true;
   }
 
   function setSyncStatus(kind, label) {
@@ -4382,6 +4461,9 @@
       series: String(raw.series || '').trim().slice(0, 40),
       status,
       rating,
+      progress: Array.isArray(raw.progress)
+        ? PROGRESS_STAGES.filter((stage) => raw.progress.includes(stage))
+        : [],
       price,
       purchaseDate: sanitizeDate(raw.purchaseDate),
       buildDate: sanitizeDate(raw.buildDate),
@@ -4966,38 +5048,100 @@
         method: 'PATCH',
         body: nextPatch,
         timeout: 12000,
+        expectedRevision: state.revision,
       });
-      applySharedArchive(result);
+      const currentIndex = state.kits.findIndex((kit) => kit.id === kitId);
+      if (result && result.kit && currentIndex !== -1) {
+        const updated = normalizeKit({ ...state.kits[currentIndex], ...result.kit, photos: [] });
+        if (updated) state.kits[currentIndex] = updated;
+      }
+      const nextRevision = Number(result && result.revision);
+      if (Number.isFinite(nextRevision)) state.revision = Math.max(0, Math.trunc(nextRevision));
+      state.lastSyncAt = Date.now();
+      renderAll();
       showToast(message);
     } catch (error) {
       const currentIndex = state.kits.findIndex((kit) => kit.id === kitId);
       if (currentIndex !== -1) state.kits[currentIndex] = previous;
       renderAll();
-      showToast(error.message || '快捷修改失败，请稍后重试。', { type: 'error' });
+      if (!(await recoverArchiveConflict(error))) {
+        showToast(error.message || '快捷修改失败，请稍后重试。', { type: 'error' });
+      }
     } finally {
       quickSaving.delete(kitId);
     }
   }
 
+  function compactSearchText(value) {
+    return String(value || '').normalize('NFKC').toLowerCase()
+      .replace(/[\s\-_·•.,，。:：;；/\\|'"“”‘’()（）\[\]【】+]/g, '');
+  }
+
+  function buildKitSearchIndex(kit) {
+    const grade = GRADES[kit.grade] || GRADES.OTHER;
+    const status = STATUS[kit.status] || STATUS.backlog;
+    const fields = [
+      kit.name,
+      kit.series,
+      kit.scale,
+      kit.channel,
+      kit.notes,
+      ...(Array.isArray(kit.progress) ? kit.progress : []),
+      grade.label,
+      grade.name,
+      status.label,
+      formatDate(kit.purchaseDate),
+      formatDate(kit.buildDate),
+    ];
+    let compact = compactSearchText(fields.join(' '));
+    const aliasTerms = [];
+    for (const [alias, equivalent] of SEARCH_ALIASES) {
+      const aliasCompact = compactSearchText(alias);
+      const equivalentCompact = compactSearchText(equivalent);
+      if (compact.includes(aliasCompact) || compact.includes(equivalentCompact)) {
+        aliasTerms.push(alias, equivalent);
+      }
+    }
+    if (aliasTerms.length) compact = `${compact} ${compactSearchText(aliasTerms.join(' '))}`;
+    return compact;
+  }
+
+  function getSearchQueryTokens(query) {
+    const rawTokens = String(query || '').trim().split(/[\s,，;；|/]+/).filter(Boolean);
+    const gradePrefixes = Object.keys(GRADES).filter((grade) => grade !== 'OTHER').map((grade) => grade.toLowerCase());
+    const tokens = [];
+    for (const raw of rawTokens) {
+      const compact = compactSearchText(raw);
+      if (!compact) continue;
+      let split = false;
+      for (const grade of gradePrefixes) {
+        if (compact.startsWith(grade) && compact.length > grade.length) {
+          tokens.push(grade, compact.slice(grade.length));
+          split = true;
+          break;
+        }
+      }
+      if (!split) tokens.push(compact);
+    }
+    return tokens;
+  }
+
+  function duplicateModelKey(kit) {
+    let name = compactSearchText(kit.name);
+    const grade = String(kit.grade || 'OTHER').toLowerCase();
+    if (name.startsWith(grade) && name.length > grade.length) name = name.slice(grade.length);
+    return `${name}|${grade}|${String(kit.scale || '无比例')}`;
+  }
+
   function getVisibleKits() {
-    const query = state.search.trim().toLowerCase();
+    const query = state.search.trim();
+    const queryTokens = getSearchQueryTokens(query);
     let list = state.kits.filter((kit) => {
       if (state.grade !== 'all' && kit.grade !== state.grade) return false;
       if (state.status !== 'all' && kit.status !== state.status) return false;
-      if (query) {
-        const haystack = [
-          kit.name,
-          kit.series,
-          kit.scale,
-          kit.channel,
-          kit.notes,
-          GRADES[kit.grade].label,
-          GRADES[kit.grade].name,
-          STATUS[kit.status].label,
-          formatDate(kit.purchaseDate),
-          formatDate(kit.buildDate),
-        ].join(' ').toLowerCase();
-        if (!haystack.includes(query)) return false;
+      if (queryTokens.length) {
+        const haystack = buildKitSearchIndex(kit);
+        if (!queryTokens.every((token) => haystack.includes(token))) return false;
       }
       return true;
     });
@@ -5174,6 +5318,43 @@
   /* -------------------------------------------------------
      Editor
      ------------------------------------------------------- */
+  function getSelectedProgressStages() {
+    if (!els.progressOptions) return [];
+    return Array.from(els.progressOptions.querySelectorAll('input[data-progress-stage]:checked'))
+      .map((input) => input.dataset.progressStage)
+      .filter((stage) => PROGRESS_STAGES.includes(stage));
+  }
+
+  function syncProgressOptions(stages = []) {
+    if (!els.progressOptions) return;
+    const selected = new Set(Array.isArray(stages) ? stages : []);
+    els.progressOptions.querySelectorAll('input[data-progress-stage]').forEach((input) => {
+      input.checked = selected.has(input.dataset.progressStage);
+    });
+  }
+
+  function updateDuplicateWarning() {
+    if (!els.duplicateWarning) return;
+    const name = els.nameInput.value.trim();
+    if (!name) {
+      els.duplicateWarning.hidden = true;
+      return;
+    }
+    const key = duplicateModelKey({
+      name,
+      grade: els.gradeInput.value,
+      scale: els.scaleInput.value,
+    });
+    const duplicate = state.kits.find((kit) => kit.id !== state.editingId && duplicateModelKey(kit) === key);
+    if (!duplicate) {
+      els.duplicateWarning.hidden = true;
+      return;
+    }
+    const grade = GRADES[duplicate.grade] || GRADES.OTHER;
+    els.duplicateWarning.textContent = `已拥有相似模型：${duplicate.name}（${grade.label} · ${duplicate.scale || '无比例'}）。如为重复购买请确认。`;
+    els.duplicateWarning.hidden = false;
+  }
+
   function openEditor(kitId = null) {
     const kit = kitId ? state.kits.find((entry) => entry.id === kitId) : null;
     state.formMode = kit ? 'edit' : 'create';
@@ -5200,6 +5381,8 @@
     els.scaleInput.value = kit ? kit.scale : '1/144';
     els.seriesInput.value = kit ? kit.series : '';
     els.statusInput.value = kit ? kit.status : 'backlog';
+    syncProgressOptions(kit && Array.isArray(kit.progress) ? kit.progress : []);
+    updateDuplicateWarning();
     els.priceInput.value = kit && kit.price !== null ? String(kit.price) : '';
     els.purchaseDateInput.value = kit ? kit.purchaseDate : localISODate();
     els.buildDateInput.value = kit ? kit.buildDate : '';
@@ -5524,6 +5707,7 @@
       series: els.seriesInput.value.trim().slice(0, 40),
       status: els.statusInput.value,
       rating: state.draftRating,
+      progress: getSelectedProgressStages(),
       price,
       purchaseDate,
       buildDate,
@@ -5549,6 +5733,7 @@
           ? await apiRequest(`${API_KITS}/${encodeURIComponent(state.editingId)}`, {
             method: 'PUT',
             body: payload,
+            expectedRevision: state.revision,
           })
           : await apiRequest(API_KITS, {
             method: 'POST',
@@ -5557,6 +5742,7 @@
               id: savedKitId,
               createdAt: now,
             },
+            expectedRevision: state.revision,
           });
 
         closeDialog(els.editorDialog);
@@ -5577,6 +5763,12 @@
         console.warn('Account save failed.', error);
         if (error.status === 401) {
           window.location.reload();
+          return;
+        }
+        if (isArchiveConflict(error)) {
+          showFormError('数据已在其他设备更新。你的修改尚未保存，已加载最新版本，请确认后重试。', null);
+          await recoverArchiveConflict(error);
+          els.formError.scrollIntoView({ block: 'nearest' });
           return;
         }
         showFormError(`保存失败：${error.message}`, null);
@@ -5648,7 +5840,10 @@
 
     if (isSharedMode()) {
       try {
-        const result = await apiRequest(`${API_KITS}/${encodeURIComponent(kitId)}`, { method: 'DELETE' });
+        const result = await apiRequest(`${API_KITS}/${encodeURIComponent(kitId)}`, {
+          method: 'DELETE',
+          expectedRevision: state.revision,
+        });
         state.lastDeleted = { kit: removed, index };
         closeDialog(els.detailDialog);
         closeDialog(els.editorDialog);
@@ -5660,7 +5855,9 @@
         });
       } catch (error) {
         console.warn('Shared delete failed.', error);
-        showToast(`删除失败：${error.message}`, { type: 'error', duration: 6000 });
+        if (!(await recoverArchiveConflict(error))) {
+          showToast(`删除失败：${error.message}`, { type: 'error', duration: 6000 });
+        }
       }
       return;
     }
@@ -5687,13 +5884,19 @@
 
     if (isSharedMode()) {
       try {
-        const result = await apiRequest(API_KITS, { method: 'POST', body: kit });
+        const result = await apiRequest(API_KITS, {
+          method: 'POST',
+          body: kit,
+          expectedRevision: state.revision,
+        });
         state.lastDeleted = null;
         applySharedArchive(result);
         showToast(`已恢复「${truncate(kit.name, 22)}」`);
       } catch (error) {
         console.warn('Shared undo failed.', error);
-        showToast(`撤销失败：${error.message}`, { type: 'error', duration: 6000 });
+        if (!(await recoverArchiveConflict(error))) {
+          showToast(`撤销失败：${error.message}`, { type: 'error', duration: 6000 });
+        }
       }
       return;
     }
@@ -5746,10 +5949,59 @@
     showToast(`已导出 ${state.kits.length} 条档案备份`);
   }
 
+  function splitImportKits(kits, maxBytes = MAX_IMPORT_CHUNK_BYTES) {
+    const chunks = [];
+    let current = [];
+    let currentBytes = 2;
+    for (const kit of kits) {
+      const kitBytes = new Blob([JSON.stringify(kit)]).size + 2;
+      if (current.length && currentBytes + kitBytes > maxBytes) {
+        chunks.push(current);
+        current = [];
+        currentBytes = 2;
+      }
+      current.push(kit);
+      currentBytes += kitBytes;
+    }
+    if (current.length) chunks.push(current);
+    return chunks;
+  }
+
+  async function importArchiveInBatches(kits) {
+    const expectedRevision = state.revision;
+    const started = await apiRequest(`${API_ARCHIVE}/import/start`, {
+      method: 'POST',
+      body: {},
+      timeout: 15000,
+    });
+    const uploadId = started && started.uploadId;
+    if (!uploadId) throw new Error('服务器未返回恢复会话。');
+    const chunks = splitImportKits(kits);
+    const base = `${API_ARCHIVE}/import/${encodeURIComponent(uploadId)}`;
+    try {
+      for (const chunk of chunks) {
+        await apiRequest(`${base}/chunk`, {
+          method: 'POST',
+          body: { kits: chunk },
+          timeout: 60000,
+        });
+      }
+      return await apiRequest(`${base}/commit`, {
+        method: 'POST',
+        body: {},
+        timeout: 180000,
+        expectedRevision,
+      });
+    } catch (error) {
+      apiRequest(base, { method: 'DELETE', timeout: 10000 }).catch(() => {});
+      throw error;
+    }
+  }
+
   async function handleImportFile(file) {
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      showToast('备份文件过大，请选择小于 8MB 的 JSON 文件。', { type: 'error' });
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      showToast(`备份文件过大，请选择小于 ${Math.floor(MAX_IMPORT_FILE_BYTES / (1024 * 1024))}MB 的 JSON 文件。`, { type: 'error' });
       return;
     }
 
@@ -5782,17 +6034,18 @@
         onConfirm: async () => {
           if (isSharedMode()) {
             try {
-              const result = await apiRequest(API_ARCHIVE, {
-                method: 'PUT',
-                body: { kits: imported },
-              });
+              const result = await importArchiveInBatches(imported);
               state.lastDeleted = null;
               resetFilters();
               applySharedArchive(result);
               showToast(`已导入 ${imported.length} 条档案`);
             } catch (error) {
               console.warn('Shared import failed.', error);
-              showToast(`导入失败：${error.message}`, { type: 'error', duration: 7000 });
+              if (isArchiveConflict(error)) {
+                await recoverArchiveConflict(error);
+              } else {
+                showToast(error.message || '导入失败，请稍后重试。', { type: 'error', duration: 7000 });
+              }
             }
             return;
           }
@@ -6236,18 +6489,35 @@
     let snapshot = null;
     let imported = 0;
     const failures = [];
+    let conflictError = null;
     for (let index = 0; index < inputs.length; index += 1) {
       const item = state.ocrItems[Number(inputs[index].dataset.ocrPick)];
       if (!item || !item.kit) continue;
       els.ocrStatus.textContent = `正在写入档案 ${index + 1}/${inputs.length}…`;
       try {
-        snapshot = await apiRequest(API_KITS, { method: 'POST', body: item.kit, timeout: 20000 });
+        snapshot = await apiRequest(API_KITS, {
+          method: 'POST',
+          body: item.kit,
+          timeout: 20000,
+          expectedRevision: state.revision,
+        });
+        const nextRevision = Number(snapshot && snapshot.revision);
+        if (Number.isFinite(nextRevision)) state.revision = Math.max(0, Math.trunc(nextRevision));
         imported += 1;
       } catch (error) {
+        if (isArchiveConflict(error)) {
+          conflictError = error;
+          break;
+        }
         failures.push(error.message || '写入失败');
       }
     }
     els.ocrStatus.textContent = '';
+    if (conflictError) {
+      await recoverArchiveConflict(conflictError);
+      snapshot = null;
+      failures.push('数据已在其他设备更新，请检查后重试');
+    }
     if (snapshot) applySharedArchive(snapshot);
     if (imported) {
       showToast(`已导入 ${imported} 台机体${failures.length ? `，${failures.length} 台失败` : ''}`, {
@@ -6275,6 +6545,7 @@
             const result = await apiRequest(API_ARCHIVE, {
               method: 'PUT',
               body: { kits: seedKits() },
+              expectedRevision: state.revision,
             });
             state.lastDeleted = null;
             resetFilters();
@@ -6282,7 +6553,9 @@
             showToast('当前账户已恢复为示例数据');
           } catch (error) {
             console.warn('Account reset failed.', error);
-            showToast(`恢复失败：${error.message}`, { type: 'error', duration: 6000 });
+            if (!(await recoverArchiveConflict(error))) {
+              showToast(`恢复失败：${error.message}`, { type: 'error', duration: 6000 });
+            }
           }
           return;
         }
@@ -6802,14 +7075,17 @@
     els.nameInput.addEventListener('input', () => {
       els.nameInput.classList.remove('is-invalid');
       if (!state.draftImage) updateCoverPreview();
+      updateDuplicateWarning();
     });
 
     els.gradeInput.addEventListener('change', () => {
       if (!state.draftImage) updateCoverPreview();
+      updateDuplicateWarning();
     });
 
     els.scaleInput.addEventListener('change', () => {
       if (!state.draftImage) updateCoverPreview();
+      updateDuplicateWarning();
     });
 
     els.notesInput.addEventListener('input', () => {

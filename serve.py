@@ -46,8 +46,12 @@ import moderation
 import ocr_import
 
 ROOT = Path(__file__).resolve().parent
-MAX_BODY_BYTES = 12 * 1024 * 1024
+MAX_BODY_BYTES = 32 * 1024 * 1024
 MAX_OCR_BYTES = 10 * 1024 * 1024
+MAX_IMPORT_SESSION_BYTES = 128 * 1024 * 1024
+IMPORT_SESSION_TTL_SECONDS = 30 * 60
+IMPORT_SESSIONS: dict[str, dict] = {}
+IMPORT_SESSIONS_LOCK = threading.Lock()
 OCR_CONTENT_TYPES = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
@@ -107,6 +111,7 @@ MAX_PEOPLE_DETAIL = 12000
 
 GRADE_KEYS = {"HG", "RG", "MG", "PG", "MEGA", "EG", "SD", "OTHER"}
 STATUS_KEYS = {"completed", "building", "backlog", "wishlist"}
+PROGRESS_STAGES = ("素组", "打磨", "喷涂", "渗线", "水贴", "消光")
 REVIEW_STATUSES = {"pending", "approved", "rejected"}
 
 
@@ -281,6 +286,15 @@ def normalize_kit(raw: object, existing: dict | None = None) -> dict:
                 continue
             photos.append(photo)
 
+    raw_progress = raw.get("progress", existing.get("progress", []))
+    selected_progress = set()
+    if isinstance(raw_progress, list):
+        for value in raw_progress:
+            stage = clean_text(value, 10)
+            if stage in PROGRESS_STAGES:
+                selected_progress.add(stage)
+    progress = [stage for stage in PROGRESS_STAGES if stage in selected_progress]
+
     return {
         "id": kit_id,
         "name": name,
@@ -289,6 +303,7 @@ def normalize_kit(raw: object, existing: dict | None = None) -> dict:
         "series": clean_text(raw.get("series"), 40),
         "status": status,
         "rating": rating,
+        "progress": progress,
         "price": price,
         "purchaseDate": normalize_date(raw.get("purchaseDate")),
         "buildDate": normalize_date(raw.get("buildDate")),
@@ -1308,15 +1323,20 @@ class UserStore:
         with self.lock:
             for user in self.users:
                 if user["id"] == user_id:
-                    return {"showCircleToFriends": bool(user.get("showCircleToFriends", True))}
-        return {"showCircleToFriends": True}
+                    return {
+                        "showCircleToFriends": bool(user.get("showCircleToFriends", True)),
+                        "showModelsToFriends": bool(user.get("showModelsToFriends", True)),
+                    }
+        return {"showCircleToFriends": True, "showModelsToFriends": True}
 
-    def set_privacy(self, user_id: str, show_circle: object) -> dict:
+    def set_privacy(self, user_id: str, show_circle: object, show_models: object = None) -> dict:
         with self.lock:
             for user in self.users:
                 if user["id"] != user_id:
                     continue
                 user["showCircleToFriends"] = bool(show_circle)
+                if show_models is not None:
+                    user["showModelsToFriends"] = bool(show_models)
                 user["updatedAt"] = now_iso()
                 try:
                     write_json_atomic(self.path, {"version": 1, "users": self.users})
@@ -1330,6 +1350,13 @@ class UserStore:
             for user in self.users:
                 if user["id"] == user_id:
                     return bool(user.get("showCircleToFriends", True))
+        return False
+
+    def models_visible(self, user_id: str) -> bool:
+        with self.lock:
+            for user in self.users:
+                if user["id"] == user_id:
+                    return bool(user.get("showModelsToFriends", True))
         return False
 
     def reset_password(self, user_id: str, new_password: object) -> dict:
@@ -1547,6 +1574,13 @@ class ArchiveStore:
     def _persist(self, archive: dict) -> None:
         write_json_atomic(self.archive_path, archive)
 
+    def _assert_expected_revision(self, expected_revision: int | None) -> None:
+        if expected_revision is None:
+            return
+        current = int(self.archive.get("revision", 0))
+        if expected_revision != current:
+            raise ApiError(409, "数据已在其他设备更新，请刷新最新版本后重试。")
+
     def _commit(self, kits: list[dict]) -> dict:
         revision = int(self.archive.get("revision", 0)) + 1
         next_archive = {
@@ -1641,8 +1675,9 @@ class ArchiveStore:
                 return self._commit(kits)
             raise ApiError(404, "待审核的模型档案不存在。")
 
-    def create(self, raw: object) -> dict:
+    def create(self, raw: object, expected_revision: int | None = None) -> dict:
         with self.lock:
+            self._assert_expected_revision(expected_revision)
             kit = normalize_kit(raw)
             kit = self._apply_auto_review(kit)
             if len(self.archive["kits"]) >= MAX_KITS:
@@ -1652,7 +1687,7 @@ class ArchiveStore:
             kits = [kit, *self.archive["kits"]]
             return self._commit(kits)
 
-    def quick_update(self, kit_id: str, payload: object) -> dict:
+    def quick_update(self, kit_id: str, payload: object, expected_revision: int | None = None) -> dict:
         """Quick rating/status change from the collection grid; no re-moderation."""
         if not isinstance(payload, dict):
             raise ApiError(400, "快捷修改数据格式不正确。")
@@ -1671,6 +1706,7 @@ class ArchiveStore:
         if not patch:
             raise ApiError(400, "没有可修改的评分或状态。")
         with self.lock:
+            self._assert_expected_revision(expected_revision)
             for index, existing in enumerate(self.archive["kits"]):
                 if existing.get("id") != kit_id:
                     continue
@@ -1679,11 +1715,21 @@ class ArchiveStore:
                 kit["updatedAt"] = now_iso()
                 kits = list(self.archive["kits"])
                 kits[index] = kit
-                return self._commit(kits)
+                archive = self._commit(kits)
+                return {
+                    "kit": {
+                        "id": kit_id,
+                        "rating": kit.get("rating", 0),
+                        "status": kit.get("status", "backlog"),
+                        "updatedAt": kit.get("updatedAt", ""),
+                    },
+                    "revision": archive["revision"],
+                }
             raise ApiError(404, "这条档案不存在，可能已在其他设备删除。")
 
-    def update(self, kit_id: str, raw: object) -> dict:
+    def update(self, kit_id: str, raw: object, expected_revision: int | None = None) -> dict:
         with self.lock:
+            self._assert_expected_revision(expected_revision)
             for index, existing in enumerate(self.archive["kits"]):
                 if existing["id"] == kit_id:
                     kit = normalize_kit(raw, existing=existing)
@@ -1695,14 +1741,15 @@ class ArchiveStore:
                     return self._commit(kits)
             raise ApiError(404, "这条档案不存在，可能已在其他设备删除。")
 
-    def delete(self, kit_id: str) -> dict:
+    def delete(self, kit_id: str, expected_revision: int | None = None) -> dict:
         with self.lock:
+            self._assert_expected_revision(expected_revision)
             kits = [kit for kit in self.archive["kits"] if kit["id"] != kit_id]
             if len(kits) == len(self.archive["kits"]):
                 raise ApiError(404, "这条档案不存在，可能已在其他设备删除。")
             return self._commit(kits)
 
-    def replace(self, raw_kits: object) -> dict:
+    def replace(self, raw_kits: object, expected_revision: int | None = None) -> dict:
         if not isinstance(raw_kits, list):
             raise ApiError(400, "导入数据格式不正确。")
         if len(raw_kits) > MAX_KITS:
@@ -1711,6 +1758,7 @@ class ArchiveStore:
         kits: list[dict] = []
         seen_ids: set[str] = set()
         with self.lock:
+            self._assert_expected_revision(expected_revision)
             for index, raw in enumerate(raw_kits):
                 try:
                     kit = normalize_kit(raw)
@@ -2175,6 +2223,7 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
     @staticmethod
     def _friend_model_summary(kit: dict) -> dict:
         photos = kit.get("photos") if isinstance(kit.get("photos"), list) else []
+        progress = [stage for stage in (kit.get("progress") or []) if stage in PROGRESS_STAGES] if isinstance(kit.get("progress"), list) else []
         return {
             "id": kit.get("id", ""),
             "name": kit.get("name", ""),
@@ -2183,6 +2232,7 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
             "series": kit.get("series", ""),
             "status": kit.get("status", "backlog"),
             "rating": kit.get("rating", 0),
+            "progress": progress,
             "image": kit.get("image", ""),
             "buildDate": kit.get("buildDate", ""),
             "createdAt": kit.get("createdAt", ""),
@@ -2854,7 +2904,11 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                 payload = self._read_json()
                 if not isinstance(payload, dict):
                     raise ApiError(400, "隐私设置格式不正确。")
-                privacy = self.users.set_privacy(user["id"], payload.get("showCircleToFriends"))
+                privacy = self.users.set_privacy(
+                    user["id"],
+                    payload.get("showCircleToFriends"),
+                    payload.get("showModelsToFriends"),
+                )
                 self._send_json({"ok": True, "privacy": privacy})
                 return
 
@@ -3029,6 +3083,8 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                     raise ApiError(403, "你们之间存在拉黑关系，无法查看对方模型档案。")
                 if not self.social.friendship(user["id"], friend_id):
                     raise ApiError(403, "只有好友才能查看对方的模型档案。")
+                if not self.users.models_visible(friend_id):
+                    raise ApiError(403, "对方已关闭模型档案查看权限。")
                 query = parse_qs(urlsplit(self.path).query)
                 try:
                     limit = int((query.get("limit") or ["16"])[0])
@@ -3057,6 +3113,8 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                     raise ApiError(403, "你们之间存在拉黑关系，无法查看对方模型档案。")
                 if not self.social.friendship(user["id"], friend_id):
                     raise ApiError(403, "只有好友才能查看对方的模型档案。")
+                if not self.users.models_visible(friend_id):
+                    raise ApiError(403, "对方已关闭模型档案查看权限。")
                 kit = self.archives.get_store(friend_id).find_kit(kit_id, approved_only=True)
                 if not kit:
                     raise ApiError(404, "这条模型档案不存在。")
@@ -3076,16 +3134,18 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                     raise ApiError(404, "这个用户不存在。")
                 entry = next((item for item in self.social.friends(user["id"]) if item["friendId"] == friend_id), {})
                 circle_visible = self.users.circle_visible(friend_id)
+                models_visible = self.users.models_visible(friend_id)
                 posts = self._serialize_posts(
                     self.social.list_posts({friend_id}, limit=40, viewer_id=user["id"]) if circle_visible else [],
                     user["id"],
                 )
-                model_count = self.archives.get_store(friend_id).kit_count()
+                model_count = self.archives.get_store(friend_id).kit_count() if models_visible else 0
                 self._send_json({
                     "ok": True,
                     "friend": {**profile, "remark": entry.get("remark", ""), "since": entry.get("since", "")},
                     "posts": posts,
                     "circleVisible": circle_visible,
+                    "modelsVisible": models_visible,
                     "modelCount": model_count,
                 })
                 return
@@ -3255,13 +3315,17 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": True, **store.revision()})
                 return
 
+            if path.startswith("/api/archive/import/"):
+                self._handle_archive_import(method, path, user, store)
+                return
+
             if method == "GET" and path == "/api/archive":
                 self._send_json(store.snapshot())
                 return
 
             if method == "POST" and path == "/api/kits":
                 self._assert_same_origin()
-                archive = store.create(self._read_json())
+                archive = store.create(self._read_json(), expected_revision=self._expected_revision())
                 self._send_json({"ok": True, **archive}, HTTPStatus.CREATED)
                 return
 
@@ -3270,7 +3334,7 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                 payload = self._read_json()
                 if not isinstance(payload, dict):
                     raise ApiError(400, "导入数据格式不正确。")
-                archive = store.replace(payload.get("kits"))
+                archive = store.replace(payload.get("kits"), expected_revision=self._expected_revision())
                 self._send_json({"ok": True, **archive})
                 return
 
@@ -3280,17 +3344,17 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                     raise ApiError(400, "缺少档案编号。")
                 if method == "PUT":
                     self._assert_same_origin()
-                    archive = store.update(kit_id, self._read_json())
+                    archive = store.update(kit_id, self._read_json(), expected_revision=self._expected_revision())
                     self._send_json({"ok": True, **archive})
                     return
                 if method == "PATCH":
                     self._assert_same_origin()
-                    archive = store.quick_update(kit_id, self._read_json())
-                    self._send_json({"ok": True, **archive})
+                    result = store.quick_update(kit_id, self._read_json(), expected_revision=self._expected_revision())
+                    self._send_json({"ok": True, **result})
                     return
                 if method == "DELETE":
                     self._assert_same_origin()
-                    archive = store.delete(kit_id)
+                    archive = store.delete(kit_id, expected_revision=self._expected_revision())
                     self._send_json({"ok": True, **archive})
                     return
 
@@ -3304,6 +3368,100 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
         except Exception as error:  # pragma: no cover - defensive fallback
             self.log_error("Unhandled API error: %s", error)
             self._send_json({"ok": False, "error": "服务器内部错误，请稍后重试。"}, 500)
+
+    def _handle_archive_import(self, method: str, path: str, user: dict, store: ArchiveStore) -> None:
+        if method in {"POST", "DELETE"}:
+            self._assert_same_origin()
+        base = "/api/archive/import/"
+        rest = unquote(path[len(base):]).strip("/")
+        if not rest:
+            raise ApiError(404, "未找到该 API 接口。")
+
+        if rest == "start":
+            if method != "POST":
+                raise ApiError(404, "未找到该 API 接口。")
+            self._read_json()
+            now = time.time()
+            upload_id = secrets.token_urlsafe(24)
+            with IMPORT_SESSIONS_LOCK:
+                expired = [
+                    key for key, session in IMPORT_SESSIONS.items()
+                    if now - float(session.get("createdAt", 0)) > IMPORT_SESSION_TTL_SECONDS
+                ]
+                for key in expired:
+                    IMPORT_SESSIONS.pop(key, None)
+                IMPORT_SESSIONS[upload_id] = {
+                    "userId": user["id"],
+                    "createdAt": now,
+                    "kits": [],
+                    "bytes": 0,
+                }
+            self._send_json({
+                "ok": True,
+                "uploadId": upload_id,
+                "ttlSeconds": IMPORT_SESSION_TTL_SECONDS,
+            })
+            return
+
+        parts = rest.split("/")
+        upload_id = parts[0]
+        action = parts[1] if len(parts) > 1 else ""
+        if action not in {"", "chunk", "commit"} or len(parts) > 2:
+            raise ApiError(404, "未找到该 API 接口。")
+        if method == "DELETE":
+            if action:
+                raise ApiError(404, "未找到该 API 接口。")
+            with IMPORT_SESSIONS_LOCK:
+                session = IMPORT_SESSIONS.get(upload_id)
+                if not session or session.get("userId") != user["id"]:
+                    raise ApiError(404, "恢复会话不存在或已过期。")
+                IMPORT_SESSIONS.pop(upload_id, None)
+            self._send_json({"ok": True})
+            return
+        if method != "POST" or action not in {"chunk", "commit"}:
+            raise ApiError(404, "未找到该 API 接口。")
+
+        now = time.time()
+        with IMPORT_SESSIONS_LOCK:
+            session = IMPORT_SESSIONS.get(upload_id)
+            if not session or session.get("userId") != user["id"]:
+                raise ApiError(404, "恢复会话不存在或已过期。")
+            if now - float(session.get("createdAt", 0)) > IMPORT_SESSION_TTL_SECONDS:
+                IMPORT_SESSIONS.pop(upload_id, None)
+                raise ApiError(404, "恢复会话已过期，请重新导入。")
+
+        if action == "chunk":
+            payload = self._read_json()
+            kits = payload.get("kits") if isinstance(payload, dict) else None
+            if not isinstance(kits, list) or not kits:
+                raise ApiError(400, "分批恢复数据格式不正确。")
+            if any(not isinstance(kit, dict) for kit in kits):
+                raise ApiError(400, "分批恢复数据包含无效档案。")
+            chunk_bytes = len(json.dumps(kits, ensure_ascii=False).encode("utf-8"))
+            with IMPORT_SESSIONS_LOCK:
+                session = IMPORT_SESSIONS.get(upload_id)
+                if not session or session.get("userId") != user["id"]:
+                    raise ApiError(404, "恢复会话不存在或已过期。")
+                if len(session["kits"]) + len(kits) > MAX_KITS:
+                    raise ApiError(400, f"最多只能保存 {MAX_KITS} 条档案。")
+                if int(session["bytes"]) + chunk_bytes > MAX_IMPORT_SESSION_BYTES:
+                    raise ApiError(413, "备份文件过大，无法恢复。")
+                session["kits"].extend(kits)
+                session["bytes"] = int(session["bytes"]) + chunk_bytes
+                total = len(session["kits"])
+            self._send_json({"ok": True, "received": len(kits), "total": total})
+            return
+
+        self._read_json()
+        with IMPORT_SESSIONS_LOCK:
+            session = IMPORT_SESSIONS.get(upload_id)
+            if not session or session.get("userId") != user["id"]:
+                raise ApiError(404, "恢复会话不存在或已过期。")
+            kits = list(session["kits"])
+        archive = store.replace(kits, expected_revision=self._expected_revision())
+        with IMPORT_SESSIONS_LOCK:
+            IMPORT_SESSIONS.pop(upload_id, None)
+        self._send_json({"ok": True, **archive})
 
     def _auth_status(self) -> dict:
         user = self._current_user()
@@ -3354,6 +3512,18 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
             {"ok": True, "user": user},
             headers={"Set-Cookie": self._session_cookie(user["id"])},
         )
+
+    def _expected_revision(self) -> int | None:
+        raw = self.headers.get("X-Expected-Revision")
+        if raw is None or str(raw).strip() == "":
+            return None
+        try:
+            value = int(str(raw).strip())
+        except (TypeError, ValueError) as error:
+            raise ApiError(400, "数据版本号格式不正确。") from error
+        if value < 0:
+            raise ApiError(400, "数据版本号格式不正确。")
+        return value
 
     def _read_json(self) -> object:
         raw_length = self.headers.get("Content-Length")
