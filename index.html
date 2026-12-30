@@ -33,7 +33,7 @@
       if (savedLanguage === 'en') document.documentElement.lang = 'en';
     } catch (error) {}
   </script>
-  <link rel="stylesheet" href="styles.css?v=20261229l">
+  <link rel="stylesheet" href="styles.css?v=20261230match1">
 </head>
 <body class="auth-pending">
   <a class="skip-link" href="#collection">跳转到收藏库</a>
@@ -631,6 +631,12 @@
             <select id="scaleInput"></select>
           </label>
 
+          <div class="field field-full kit-match">
+            <button class="btn btn-ghost btn-sm" id="matchCoverBtn" type="button">匹配盒绘</button>
+            <small>按机体名称、级别和比例查找。确认后才会替换当前封面。</small>
+            <div id="coverSuggestion" role="status" hidden></div>
+          </div>
+
           <div class="field series-field">
             <label class="field-label" for="seriesInput">作品出处</label>
             <div class="series-input-row">
@@ -760,7 +766,7 @@
         <div class="ocr-queue" id="ocrQueue" hidden></div>
         <div class="ocr-results" id="ocrResults" hidden></div>
         <p class="ocr-status" id="ocrStatus" role="status"></p>
-        <p class="ocr-hint">识别结果会先对照万代官方站、Gunpla Hangar、78dm 和全网搜索规范名称；点击「修改信息」可调整名称、级别、比例、出处、状态、价格、官方名称、来源、备注和封面，也可以点「全网搜索封面」按当前名称搜索封面，或勾选后点「重新识别选中」重新识别原订单截图。导入后会自动审核，合法内容直接发布。</p>
+        <p class="ocr-hint">点击缩略图查看完整盒绘。标有「请核对」的结果和重复机体默认不勾选。可点「修改信息」补全型号、级别或比例，再匹配盒绘。候选图需确认后才会写入档案。</p>
       </div>
 
       <footer class="modal-foot">
@@ -1533,7 +1539,7 @@
     <option value="其他作品"></option>
   </datalist>
 
-  <script src="app.js?v=20261229p" defer></script>
+  <script src="app.js?v=20261230match1" defer></script>
 </body>
 </html>
 

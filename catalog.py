@@ -10,7 +10,7 @@ Chinese names are mapped through an alias table before searching.
 
 Only public HTTP hosts are contacted; downloaded covers are limited in size and
 must contain real JPEG/PNG/WebP image bytes. Baidu search suggestions are used
-to expand OCR name candidates before official/Hangar lookup. Results and covers
+to expand OCR name candidates after a direct miss. Results and covers
 are cached locally. This module is deliberately dependency-free.
 """
 from __future__ import annotations
@@ -29,6 +29,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+import kit_match as km
+
 GUNPLA_HANGAR = "https://gunplahangar.com"
 SEARCH_78DM = "https://www.78dm.net/search/1/1.html"
 BANDAI_HOBBY = "https://www.bandaihobbysite.cn"
@@ -40,7 +42,7 @@ FETCH_TIMEOUT = 12
 MAX_REMOTE_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_LOOKUP_ITEMS = 20
 CACHE_TTL_SECONDS = 90 * 24 * 60 * 60
-CATALOG_CACHE_VERSION = "variant-2026-12-04"
+CATALOG_CACHE_VERSION = "identity-2026-12-30-1"
 
 OFFICIAL_IMAGE_DOMAINS = (
     "bandai-hobby.net",
@@ -66,12 +68,7 @@ def _image_extension(data: bytes, content_type: str) -> str:
         return ".png"
     if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return ".webp"
-    if content_type in {"image/jpeg", "image/jpg"}:
-        return ".jpg"
-    if content_type == "image/png":
-        return ".png"
-    if content_type == "image/webp":
-        return ".webp"
+    # A host may return a placeholder HTML page with an image Content-Type.
     return ""
 
 SERIES_CN = {
@@ -118,7 +115,10 @@ SERIES_CN = {
 # Longer Chinese names must come before shorter ones so that e.g.
 # 强袭自由 is not split into 强袭 + 自由.
 ALIASES = [
+    ("非凡强袭自由", "Mighty Strike Freedom"),
+    ("飞升自由", "Rising Freedom"),
     ("强袭自由", "Strike Freedom"),
+    ("自由", "Freedom"),
     ("无限正义", "Infinite Justice"),
     ("强袭自由高达", "Strike Freedom"),
     ("自由高达", "Freedom"),
@@ -150,6 +150,7 @@ ALIASES = [
     ("沙扎比", "Sazabi"),
     ("牛高达", "Nu Gundam"),
     ("海牛", "Hi-Nu Gundam"),
+    ("风灵高达改修型", "Gundam Aerial Rebuild"),
     ("夜莺", "Nightingale"),
     ("灵格斯", "Re-GZ"),
     ("杰刚", "Jegan"),
@@ -213,6 +214,9 @@ ALIASES = [
     ("伍德沃特", "Woundwort"),
     ("TR-1", "TR-1"),
     ("TR-6", "TR-6"),
+    ("伊兹8", "Ez-8"),
+    ("福冈牛", "RX-93ff Nu Gundam"),
+    ("维萨戈", "Virsago"),
     ("Ez-8", "Ez-8"),
     ("EZ8", "Ez-8"),
     ("Ez8", "Ez-8"),
@@ -230,6 +234,8 @@ ALIASES = [
     ("ν高达", "Nu Gundam"),
     ("Hi-ν", "Hi-Nu Gundam"),
 ]
+
+ALIASES.sort(key=lambda pair: len(pair[0]), reverse=True)
 
 VARIANTS = [
     ("雷兹", "Rezin"),
@@ -259,19 +265,13 @@ NOISE_CN = re.compile(
 )
 ACCESSORY_WORDS = re.compile(
     r"水贴|贴纸|支架|工具|油漆|喷笔|清洗|改件|武器包|特效|配件|展示|台座|"
-    r"收纳|补土|刻线|灯组|电池|说明书|地台|action base",
+    r"收纳|补土|刻线|灯组|电池|说明书|地台|action base|水帖|替换件|补件|空盒|单卖|decals?|stickers?",
     re.IGNORECASE,
 )
 EXTRA_VARIANT_WORDS = (
     "rebuild", "custom", "ver.ka", "ver ka", "ii", "f2", "zeon", "efsf",
     "clear", "expansion", "effect", "option", "parts", "set", "limited",
     "p-bandai", "premium", "titan", "final", "special", "papillon",
-)
-
-VARIANT_QUERY_TERMS = (
-    "papillon", "zero", "ew", "custom", "ver.ka", "ver ka", "ii", "f2",
-    "clear", "final", "special", "titan", "rebuild", "full armor",
-    "zeon", "efsf",
 )
 
 
@@ -285,6 +285,8 @@ def _normalize_grade(value: object) -> str:
         return "HG"
     if upper.startswith("RG"):
         return "RG"
+    if upper.startswith("MGSD"):
+        return "SD"
     if upper.startswith("MG"):
         return "MG"
     if upper.startswith("PG"):
@@ -357,7 +359,9 @@ SERIES_BY_MS = [
     (r"独角兽|unicorn|报丧女妖|banshee|新安洲|sinanju|菲尼克斯|phenex", "机动战士高达UC"),
     (r"风灵|aerial|异灵|calibarn|达利尔巴尔德|darilbalde", "机动战士高达 水星的魔女"),
     (r"巴巴托斯|barbatos|格雷兹|graze|锡蒙利|kimaris", "机动战士高达 铁血的奥尔芬斯"),
-    (r"能天使|exia|力天使|dynames|00|qan\[t\]", "机动战士高达00"),
+    (r"飞升自由|rising freedom|非凡强袭自由|mighty strike freedom", "机动战士高达SEED FREEDOM"),
+    (r"(?<!强袭)(?<!飞升)自由高达|(?<!strike )(?<!rising )\bfreedom gundam|(?<!无限)正义高达", "机动战士高达SEED"),
+    (r"能天使|exia|力天使|dynames|(?<!\d)00(?!\d)|qan\[t\]", "机动战士高达00"),
     (r"强袭自由|strike freedom|无限正义|infinite justice|自由高达|freedom|正义高达|justice|命运|destiny|脉冲|impulse", "机动战士高达SEED DESTINY"),
     (r"强袭|strike|异端|astray|神盾|aegis|暴风|buster|决战|duel", "机动战士高达SEED"),
 ]
@@ -399,23 +403,41 @@ class CatalogService:
                 continue
             entry = dict(item)
             entry["_matchers"] = compiled
+            entry["_grade_variants"] = km.variants(item.get("name")) & km.GRADE_VARIANTS
+            entry["_names"] = {
+                km.name_key(n) for n in (item.get("name"), item.get("english"), *item.get("exactNames", [])) if n
+            }
             entries.append(entry)
         return entries
 
     def _local_match(self, name: str, grade: str, scale: str) -> dict | None:
+        grade = _normalize_grade(grade) or _normalize_grade(km.title_grade(name))
+        scale = scale or km.title_scale(name)
         compact_name = re.sub(r"\s+", "", name)
+        key = km.name_key(name)
+        if not key or not self._valid_request(name, grade, scale):
+            return None
         for entry in self.local_entries:
-            if not entry["_matchers"] or not all(matcher.search(compact_name) for matcher in entry["_matchers"]):
+            if key not in entry["_names"]:
+                # Older user catalogues may still specify only match_all.
+                if entry.get("exactNames") or not entry["_matchers"]:
+                    continue
+                if not all(m.search(compact_name) for m in entry["_matchers"]):
+                    continue
+                if not km.identity_score(name, entry.get("name", ""), ALIASES):
+                    continue
+            if (km.variants(name) & km.GRADE_VARIANTS) != entry["_grade_variants"]:
                 continue
             entry_grade = _normalize_grade(entry.get("grade"))
             entry_scale = str(entry.get("scale") or "")
-            if grade and entry_grade and grade != entry_grade:
+            if grade and grade != "OTHER" and entry_grade and grade != entry_grade:
                 continue
             if scale and entry_scale and scale != entry_scale:
                 continue
             return {
                 "status": "matched",
                 "local": True,
+                "coverTitle": entry.get("english") or entry.get("name", ""),
                 "name": entry.get("name", ""),
                 "englishName": entry.get("english", ""),
                 "grade": entry_grade,
@@ -445,19 +467,68 @@ class CatalogService:
             except OSError:
                 pass
 
+    @staticmethod
+    def _valid_request(name: str, grade: str, scale: str) -> bool:
+        token = _normalize_grade(km.title_grade(name))
+        size = km.title_scale(name)
+        return not (
+            ACCESSORY_WORDS.search(name)
+            or len(set(km.grade_tokens(name))) > 1 or len(km.title_scales(name)) > 1
+            or (token and grade and grade != "OTHER" and token != grade)
+            or (size and scale and size != scale)
+        )
+
+    @staticmethod
+    def _cover_score(name: str, title: str, grade: str, scale: str,
+                     actual_grade: str = "", actual_scale: str = "") -> int:
+        """The same identity gate precedes ranking and downloads for every source."""
+        if ACCESSORY_WORDS.search(title) or len(set(km.grade_tokens(title))) > 1:
+            return 0
+        grades = {_normalize_grade(g) for g in (actual_grade, km.title_grade(title)) if g} - {"OTHER"}
+        scales = km.title_scales(title)
+        if actual_scale:
+            scales.add(actual_scale)
+        if len(grades) > 1 or len(scales) > 1:
+            return 0
+        if grade and grade != "OTHER" and grade not in grades:
+            return 0
+        if scale and scales and scale not in scales:
+            return 0
+        return km.identity_score(name, title, ALIASES)
+
+    @staticmethod
+    def _preview(result: dict, grade: str) -> dict:
+        # Missing grades and general image searches need human confirmation.
+        if not result.get("image"):
+            return result
+        result = dict(result)
+        result.setdefault("coverTitle", result.get("name", ""))
+        if grade in ("", "OTHER") or result.get("reviewCover"):
+            result["suggestedImage"] = result.pop("image")
+            result["image"] = ""
+            result["reviewCover"] = True
+        return result
+
     # ---------- public lookup ----------
     def lookup(self, item: dict) -> dict:
-        name = str(item.get("name") or "").strip()[:120]
+        name = km.normalize_text(item.get("name"))[:120]
         grade = _normalize_grade(item.get("grade"))
         scale = str(item.get("scale") or "").strip()
         if not name:
             return {"status": "error", "message": "缺少机体名称。"}
 
+        grade = grade or _normalize_grade(km.title_grade(name))
+        scale = scale or km.title_scale(name)
+        if not self._valid_request(name, grade, scale):
+            return {"status": "not_found", "message": "请核对名称中的级别、比例，或移除配件描述。"}
         local = self._local_match(name, grade, scale)
         if local:
             if local.get("image") and not (self.root / local["image"].lstrip("/")).exists():
                 local["image"] = ""
-            return local
+            if local.get("image") or item.get("offline"):
+                return self._preview(local, grade)
+        if item.get("offline"):
+            return {"status": "not_found"}
 
         key = f"{CATALOG_CACHE_VERSION}|{name.lower()}|{grade}|{scale}"
         cached = self.cache.get(key)
@@ -466,7 +537,7 @@ class CatalogService:
             image = str(result.get("image") or "")
             if not image or (self.root / image.lstrip("/")).exists():
                 result["cached"] = True
-                return result
+                return self._preview(result, grade)
         try:
             result = self._online_lookup(name, grade, scale)
         except Exception as error:  # network failures should not break a batch
@@ -477,7 +548,7 @@ class CatalogService:
             with self.lock:
                 self.cache[key] = {"cachedAt": time.time(), "result": result}
             self._save_cache()
-        return result or {"status": "not_found"}
+        return self._preview(result or local or {"status": "not_found"}, grade)
 
     def lookup_many(self, items: list[dict]) -> list[dict]:
         if not items:
@@ -527,15 +598,19 @@ class CatalogService:
 
     def _online_lookup(self, name: str, grade: str, scale: str) -> dict | None:
         official = self._lookup_bandai_hobby(name, grade, scale)
-        if official:
+        if official and not official.get("reviewCover"):
             return official
+        result = None
 
         queries = self._build_queries(name, grade)
         best_meta = None
         best_score = 0
         best_query = ""
         for query in queries:
-            slugs = self._search_gunpla_hangar(query)[:8]
+            try:
+                slugs = self._search_gunpla_hangar(query)[:8]
+            except (OSError, ValueError):
+                continue
             compatible = [slug for slug in slugs if self._slug_grade_compatible(slug, grade)]
             compatible.sort(key=lambda slug: self._slug_relevance(slug, query), reverse=True)
             fetched = 0
@@ -544,17 +619,18 @@ class CatalogService:
                 if not meta:
                     continue
                 fetched += 1
-                score = self._score_candidate(meta, query, grade, scale)
-                if score is not None and score > best_score:
+                score = self._cover_score(name, meta.get("name", ""), grade, scale,
+                                          meta.get("grade", ""), meta.get("scale", ""))
+                if score > best_score:
                     best_score = score
                     best_meta = meta
                     best_query = query
-                if fetched >= 2 and best_score >= 7:
+                if fetched >= 2 and best_meta:
                     break
-            if best_score >= 7:
+            if best_meta:
                 break
 
-        if best_meta and best_score >= 5:
+        if best_meta:
             image = ""
             if best_meta.get("image"):
                 image = self._download_cover(best_meta["image"], best_meta.get("slug", "kit"))
@@ -570,24 +646,14 @@ class CatalogService:
                 "series": series,
                 "image": image,
                 "source": "Gunpla Hangar",
+                "reviewCover": "box-art" not in str(best_meta.get("image", "")).lower(),
                 "sourceUrl": best_meta.get("sourceUrl", ""),
                 "query": best_query,
             }
-            if not image:
-                fallback = self._fallback_78dm(name, grade, scale)
-                if fallback and fallback.get("image"):
-                    result["image"] = fallback["image"]
-                    result["source"] = f"{result['source']} / 78dm"
-                    if not result["series"]:
-                        result["series"] = fallback.get("series", "")
-            if not image:
-                web = self._fallback_web_cover(name, grade, scale)
-                if web:
-                    result["image"] = web["image"]
-                    result["source"] = f"{result['source']} / {web['source']}"
-                    if not result.get("sourceUrl"):
-                        result["sourceUrl"] = web.get("sourceUrl", "")
-            return result
+            if image and (not result["reviewCover"] or not official):
+                return result
+        if official:
+            return official
 
         fallback = self._fallback_78dm(name, grade, scale)
         if fallback and fallback.get("image"):
@@ -595,19 +661,16 @@ class CatalogService:
         web = self._fallback_web_cover(name, grade, scale)
         if web:
             return {
-                "status": "matched",
-                "name": name,
-                "englishName": name,
-                "grade": grade or "OTHER",
-                "scale": scale or "无比例",
-                "series": self._infer_series(name),
-                "image": web["image"],
-                "source": web["source"],
-                "sourceUrl": web.get("sourceUrl", ""),
+                **web, "status": "matched", "name": name,
+                "grade": grade or "OTHER", "scale": scale or "无比例",
+                "series": self._infer_series(name), "reviewCover": True,
             }
-        return None
+        return result
 
     def _build_queries(self, name: str, grade: str) -> list[str]:
+        if not re.search(r"[\u3400-\u9fff]", name):
+            plain = km.bare_name(name)
+            return [plain] if plain else []
         work = name
         english_parts: list[str] = []
         for chinese, english in ALIASES:
@@ -760,45 +823,10 @@ class CatalogService:
         }
 
     def _grade_from_name(self, name: str) -> str:
-        match = re.match(r"\s*([A-Za-z]+)", name or "")
-        return match.group(1) if match else ""
+        return km.title_grade(name)
 
     def _scale_from_name(self, name: str) -> str:
-        match = re.search(r"1\s*/\s*(144|100|60|48|35)", name or "")
-        return f"1/{match.group(1)}" if match else ""
-
-    def _score_candidate(self, meta: dict, query: str, grade: str, scale: str) -> int | None:
-        name = str(meta.get("name") or "").lower()
-        query_lower = query.lower()
-        tokens = [
-            token for token in re.findall(r"[a-z0-9][a-z0-9.\-]{1,}", query_lower)
-            if token not in {"gundam", "hg", "hguc", "hgce", "hgtwfm", "hgibo", "rg", "mg", "pg", "eg", "sd", "mega", "fm"}
-        ]
-        if not tokens:
-            return None
-        for term in VARIANT_QUERY_TERMS:
-            if term in query_lower and term not in name:
-                return None
-        covered = sum(1 for token in tokens if token in name)
-        if covered == 0:
-            return None
-        candidate_grade = _normalize_grade(meta.get("grade"))
-        if grade and grade != "OTHER" and candidate_grade != grade:
-            return None
-        candidate_scale = str(meta.get("scale") or "")
-        if scale and candidate_scale and candidate_scale != scale:
-            return None
-        score = covered * 3
-        if grade and candidate_grade == grade:
-            score += 3
-        if scale and candidate_scale == scale:
-            score += 2
-        for word in EXTRA_VARIANT_WORDS:
-            if word in name and word not in query_lower:
-                score -= 1
-        if "rebuild" in name and "rebuild" not in query_lower:
-            score -= 2
-        return score
+        return km.title_scale(name)
 
     def _infer_series(self, name: str) -> str:
         for pattern, series in SERIES_BY_MS:
@@ -811,9 +839,8 @@ class CatalogService:
         """Look up the official Bandai Hobby China catalog and box art.
 
         The Chinese official site exposes a keyword search at /item_all and
-        product details at /index/index/detail/id/<id>. Product galleries put
-        the packaging/box-art illustration last, so the last gallery image is
-        used as the cover when available.
+        product details at /index/index/detail/id/<id>. Prefer explicitly labelled
+        packaging. An unlabelled gallery image needs user confirmation.
         """
         queries = self._build_bandai_queries(name)
         best = None
@@ -829,17 +856,9 @@ class CatalogService:
             if not raw:
                 continue
             for product_id, title, image_url in self._parse_bandai_cards(raw)[:12]:
-                if ACCESSORY_WORDS.search(title):
-                    continue
-                if self._bandai_variant_rejected(name, title):
-                    continue
                 card_grade = _normalize_grade(self._grade_from_name(title))
-                card_scale = self._scale_from_name(title) or _infer_scale(card_grade)
-                if grade and grade != "OTHER" and card_grade and card_grade != grade:
-                    continue
-                if scale and card_scale and card_scale != scale:
-                    continue
-                score = self._bandai_match_score(name, title, card_grade, card_scale, grade, scale)
+                card_scale = self._scale_from_name(title) or (_infer_scale(card_grade) if card_grade else "")
+                score = self._cover_score(name, title, grade, scale, card_grade, card_scale)
                 if score > best_score:
                     best_score = score
                     best = {
@@ -849,9 +868,9 @@ class CatalogService:
                         "grade": card_grade,
                         "scale": card_scale,
                     }
-            if best_score >= 7:
+            if best:
                 break
-        if not best or best_score < 4:
+        if not best:
             return None
 
         detail = self._fetch_bandai_detail(best["id"])
@@ -862,6 +881,8 @@ class CatalogService:
                 "imageUrl": best["imageUrl"],
             }
         title = detail.get("title") or best["title"]
+        if not self._cover_score(name, title, grade, scale, best["grade"], best["scale"]):
+            return None
         product_id = best["id"]
         image = self._download_cover(
             detail.get("imageUrl") or best["imageUrl"],
@@ -879,6 +900,7 @@ class CatalogService:
             "series": series,
             "image": image,
             "source": "Bandai Hobby China",
+            "reviewCover": not detail.get("boxArt"),
             "sourceUrl": f"{BANDAI_HOBBY}/index/index/detail/id/{product_id}",
         }
 
@@ -969,53 +991,24 @@ class CatalogService:
                     series = candidate
                     break
         gallery = []
-        for tag in re.finditer(r"<a\b[^>]*>", page, re.S | re.I):
-            value = tag.group(0)
-            if "data-fancybox=\"gallery\"" not in value:
+        packaging = []
+        for tag in re.finditer(r"<a\b([^>]*)>(.*?)</a>", page, re.S | re.I):
+            attrs, body = tag.groups()
+            if not re.search(r"""data-fancybox\s*=\s*['"]gallery['"]""", attrs, re.I):
                 continue
-            href_match = re.search(r'href="([^"]+)"', value, re.I)
-            if href_match:
-                href = html.unescape(href_match.group(1)).strip()
-                if href and href not in gallery:
-                    gallery.append(href)
-        image_url = gallery[-1] if gallery else ""
-        return {"title": title, "series": series, "imageUrl": image_url}
-
-    def _bandai_variant_rejected(self, desired: str, title: str) -> bool:
-        """Reject qualifier variants the user did not ask for.
-
-        Official search is a substring search, so a query for 自由高达 also
-        returns 强袭自由高达 / 飞升自由高达. Those are different mobile suits.
-        """
-        for qualifier in (
-            "强袭自由", "非凡强袭", "飞升", "模型君", "彩透", "透明",
-            "电镀", "金属", "基地", "限定", "特殊", "水贴",
-        ):
-            if qualifier not in desired and qualifier in title:
-                return True
-        return False
-
-    def _bandai_match_score(self, desired: str, title: str, card_grade: str, card_scale: str, grade: str, scale: str) -> int:
-        desired_clean = re.sub(r"\s+", "", NOISE_CN.sub("", desired))
-        title_clean = re.sub(r"\s+", "", NOISE_CN.sub("", title))
-        score = self._chinese_match_score(desired, title)
-        if desired_clean and desired_clean in title_clean:
-            # Prefer the shortest title containing the desired name. This
-            # avoids picking 强袭自由高达 when the user asked for 自由高达.
-            prefix = title_clean.index(desired_clean)
-            score += 5 - min(4, prefix // 2)
-        else:
-            score -= 2
-        if grade and grade != "OTHER" and card_grade == grade:
-            score += 3
-        if scale and card_scale == scale:
-            score += 2
-        if "限定" in title and "限定" not in desired:
-            score -= 2
-        for qualifier in ("强袭自由", "非凡强袭", "模型君", "飞升", "彩透", "透明", "电镀", "金属", "基地", "Ver.", "特殊"):
-            if qualifier not in desired and qualifier in title:
-                score -= 3
-        return score
+            link = re.search(r"""\bhref\s*=\s*['"]([^'"]+)['"]""", attrs, re.I)
+            if not link:
+                continue
+            href = urllib.parse.urljoin(BANDAI_HOBBY, html.unescape(link[1]).strip())
+            if href not in gallery:
+                gallery.append(href)
+            labels = re.findall(r"""(?:alt|title|data-caption)\s*=\s*['"]([^'"]*)['"]""",
+                                attrs + " " + body, re.I)
+            label = " ".join([urllib.parse.urlsplit(href).path.split("/")[-1], *labels])
+            if re.search(r"盒绘|盒絵|包装图|パッケージ|box[ _-]?art|packag(?:e|ing)", label, re.I):
+                packaging.append(href)
+        image_url = packaging[0] if packaging else (gallery[-1] if gallery else "")
+        return {"title": title, "series": series, "imageUrl": image_url, "boxArt": bool(packaging)}
 
     def _translate_bandai_series(self, series: str, title: str) -> str:
         translated = _translate_series(series)
@@ -1041,20 +1034,15 @@ class CatalogService:
                 continue
             cards = self._parse_78dm_cards(raw)
             for title, image_url, product_id in cards[:10]:
-                if ACCESSORY_WORDS.search(title):
-                    continue
                 card_grade = _normalize_grade(self._grade_from_name(title))
-                card_scale = self._scale_from_name(title) or _infer_scale(card_grade)
-                if grade and grade != "OTHER" and card_grade != grade:
-                    continue
-                if scale and card_scale != scale:
-                    continue
-                score = self._chinese_match_score(name, title) + (3 if card_grade == grade else 0) + (2 if card_scale == scale else 0)
+                card_scale = self._scale_from_name(title) or (_infer_scale(card_grade) if card_grade else "")
+                score = self._cover_score(name, title, grade, scale, card_grade, card_scale)
                 if score > best_score:
                     best_score = score
                     best = {
                         "status": "matched",
-                        "name": "",
+                        "name": title,
+                        "coverTitle": title,
                         "englishName": "",
                         "grade": card_grade or grade,
                         "scale": card_scale or scale,
@@ -1063,9 +1051,10 @@ class CatalogService:
                         "imageUrl": image_url,
                         "productId": product_id,
                         "source": "78dm",
+                        "reviewCover": True,
                         "sourceUrl": f"https://www.78dm.net/ct/{product_id}.html",
                     }
-        if best and best_score >= 3:
+        if best:
             image = self._download_cover(best["imageUrl"], f"78dm-{best['productId']}")
             if image:
                 best["image"] = image
@@ -1130,32 +1119,25 @@ class CatalogService:
     @staticmethod
     def _parse_bing_images(raw: str) -> list[dict]:
         images: list[dict] = []
-        titles = [
-            html.unescape(item)
-            for item in re.findall(r't(?:itle)?&quot;:&quot;(.*?)&quot;', raw)
-        ]
+        # Each tile is a separate JSON object. Parallel lists shift whenever a
+        # thumbnail or title is missing, associating the next title to the wrong URL.
         seen = set()
-        patterns = (
-            r'murl&quot;:&quot;(.*?)&quot;',
-            r'"murl":"(.*?)"',
-            r'murl%22%3A%22(.*?)%22',
-        )
-        thumbs = [
-            CatalogService._decode_image_url(item)
-            for item in re.findall(r'turl&quot;:&quot;(.*?)&quot;', raw)
-        ]
-        for pattern in patterns:
-            for index, value in enumerate(re.findall(pattern, raw)):
-                url = CatalogService._decode_image_url(value)
-                if not url or url in seen:
-                    continue
-                seen.add(url)
-                images.append({
-                    "url": url,
-                    "thumb": thumbs[index] if index < len(thumbs) else "",
-                    "title": titles[index] if index < len(titles) else "",
-                    "page": "",
-                })
+        decoder = json.JSONDecoder()
+        for raw_tile in re.findall(r"""\bm\s*=\s*(["'])(.*?)\1""", raw, re.S | re.I):
+            encoded = html.unescape(raw_tile[1])
+            try:
+                tile = decoder.decode(urllib.parse.unquote(encoded) if encoded.startswith("%") else encoded)
+            except ValueError:
+                continue
+            if not isinstance(tile, dict):
+                continue
+            url = CatalogService._decode_image_url(str(tile.get("murl") or ""))
+            title = str(tile.get("t") or tile.get("title") or "").strip()
+            if not url or url in seen or not title:
+                continue
+            seen.add(url)
+            images.append({"url": url, "thumb": str(tile.get("turl") or ""),
+                           "title": title, "page": str(tile.get("purl") or "")})
         return images
 
     @staticmethod
@@ -1254,20 +1236,11 @@ class CatalogService:
                     title = str(candidate.get("title") or "").strip()
                     if not url or not title or url in seen_urls:
                         continue
-                    score = self._chinese_match_score(name, title)
-                    title_lower = title.lower()
-                    if grade and grade.lower() in title_lower:
-                        score += 3
-                    if scale and scale.lower().replace("1/", "") in title_lower:
-                        score += 1
-                    if len(name) >= 2 and name in title:
-                        score += 4
+                    score = self._cover_score(name, title, grade, scale)
                     if score > 0:
                         scored.append((score, candidate))
                 scored.sort(key=lambda pair: pair[0], reverse=True)
-                for score, candidate in scored[:4]:
-                    if score < 2:
-                        continue
+                for _, candidate in scored[:4]:
                     for key in ("url", "thumb"):
                         url = candidate.get(key) or ""
                         if not url or url in seen_urls or downloads >= 5:
@@ -1286,6 +1259,7 @@ class CatalogService:
                         return {
                             "image": image,
                             "source": label,
+                            "coverTitle": candidate["title"],
                             "sourceUrl": candidate.get("page") or "",
                         }
         return None
@@ -1322,18 +1296,6 @@ class CatalogService:
                 cards.append((title, image_url, product_id))
         return cards
 
-    def _chinese_match_score(self, desired: str, title: str) -> int:
-        desired_clean = NOISE_CN.sub("", desired)
-        title_clean = NOISE_CN.sub("", title)
-        score = 0
-        for chinese, english in ALIASES:
-            if chinese in desired_clean and chinese in title_clean:
-                score += 2
-        desired_grams = {desired_clean[index:index + 2] for index in range(max(0, len(desired_clean) - 1)) if re.match(r"[\u4e00-\u9fff]{2}", desired_clean[index:index + 2])}
-        title_grams = {title_clean[index:index + 2] for index in range(max(0, len(title_clean) - 1))}
-        score += len(desired_grams & title_grams)
-        return score
-
     # ---------- files / network ----------
     def _download_cover(self, url: str, key: str) -> str:
         url = str(url or "").strip()
@@ -1343,6 +1305,8 @@ class CatalogService:
         if parsed.scheme not in {"http", "https"} or not self._safe_image_url(url):
             return ""
         safe_key = re.sub(r"[^a-zA-Z0-9_-]+", "-", key).strip("-")[:60] or "cover"
+        # Product pages can change their lead image. Never reuse a different URL's bytes.
+        safe_key += "-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
         for existing in self.cover_dir.glob(f"lib-{safe_key}.*"):
             relative = "/" + existing.relative_to(self.root).as_posix()
             self.image_paths[url] = relative

@@ -35,7 +35,8 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from catalog import ALIASES, CatalogService  # noqa: E402
+import kit_match as km
+from catalog import ACCESSORY_WORDS, ALIASES, CatalogService  # noqa: E402
 
 from auto_import import (  # noqa: E402
     CJK_RE,
@@ -110,7 +111,6 @@ UI_NOISE = [
 
 # 商品标题里的营销词 / 品类词，放进档案名称前要清掉。
 TITLE_NOISE = [
-    "高达模型",
     "拼装模型",
     "模型玩具",
     "高达创战者",
@@ -138,7 +138,6 @@ TITLE_NOISE = [
     "代理版",
     "日版",
     "台版",
-    "限定版",
     "再版",
     "特价",
     "预售",
@@ -146,9 +145,6 @@ TITLE_NOISE = [
     "补件",
     "同款",
     "赠品",
-    "pb网限",
-    "网限",
-    "PB",
     "万代南梦宫",
     "模型店",
     "意勿拍",
@@ -165,7 +161,7 @@ PAID_RE = re.compile(r"实付[款]?[：:]?\s*[¥￥]\s*(\d+(?:[.．,·]\d{1,2})?
 PERMISSIVE_SCALE_RE = re.compile(r"(?<!\d)1\s*[/／]\s*(\d{2,3})(?!\d)")
 LOOSE_SCALE_RE = re.compile(r"1\s*[/／]\s*(\d{2,3})(?!\d)")
 LOOSE_GRADE_RE = re.compile(
-    r"(?<![A-Za-z])(MEGA\s*SIZE|HG\s*TWFM|HG\s*IBO|HGUC|HGCE|HGBF|HGAC|HGFC|HGPO|MGEX|MGSD|SDCS|PGU|RE\s*/?\s*100|FULL\s*MECHANICS|HG|RG|MG|PG|EG|SD|FM)(?=[\d/／\s\u3400-\u9fff]|$)",
+    r"(?<![A-Za-z])(MEGA\s*SIZE|HG\s*TWFM|HG\s*IBO|HGUC|HGCE|HGBF|HGAC|HGFC|HGPO|HGGBM|HGAW|HGBD|HGWFM|MGEX|MGSD|SDCS|PGU|RE\s*/?\s*100|FULL\s*MECHANICS|HG|RG|MG|PG|EG|SD|FM)(?=[\d/／\s\u3400-\u9fff]|$)",
     re.IGNORECASE,
 )
 LOOSE_GRADE_KEYS = {
@@ -179,6 +175,7 @@ LOOSE_GRADE_KEYS = {
     "HGAC": "HG",
     "HGFC": "HG",
     "HGPO": "HG",
+    "HGGBM": "HG", "HGAW": "HG", "HGBD": "HG", "HGWFM": "HG",
     "MGEX": "MG",
     "MGSD": "SD",
     "SDCS": "SD",
@@ -195,7 +192,7 @@ LOOSE_GRADE_KEYS = {
     "FM": "OTHER",
 }
 TRAILING_CODE_RE = re.compile(r"\s*[A-Za-z]{1,5}[- ]?\d{1,4}[A-Za-z]?$")
-SERIAL_DIGITS_RE = re.compile(r"(?<![\dA-Za-z])\d{3,}(?![\dA-Za-z])")
+SERIAL_DIGITS_RE = re.compile(r"(?<![\dA-Za-z.-])\d{3,}(?![\dA-Za-z.-])")
 
 
 class OcrError(RuntimeError):
@@ -526,7 +523,7 @@ def normalize_lines(data: dict) -> list[dict]:
     for raw in data.get("lines") or []:
         words = raw.get("words") or []
         text = join_words(words) if words else str(raw.get("text") or "")
-        text = re.sub(r"\s+", " ", text).strip()
+        text = km.normalize_text(text)
         if not text:
             continue
         lines.append(
@@ -618,8 +615,6 @@ def candidate_cutoff(lines: list[dict], height: float) -> float | None:
         for line in lines
         if "实付" in line["text"] or "合计" in line["text"] or "实付款" in line["text"]
     ]
-    if paid:
-        return max(paid) + 2 * height
     markers = [
         line["y"]
         for line in lines
@@ -630,7 +625,7 @@ def candidate_cutoff(lines: list[dict], height: float) -> float | None:
     ]
     if markers:
         return min(markers) - 0.5 * height
-    return None
+    return max(paid) + 2 * height if paid else None
 
 
 def is_ui_noise(text: str) -> bool:
@@ -638,15 +633,23 @@ def is_ui_noise(text: str) -> bool:
 
 
 def product_score(text: str) -> int:
+    text = km.normalize_text(text)
+    if ACCESSORY_WORDS.search(text):
+        return 0
     cjk = len(CJK_RE.findall(text))
-    if cjk < 3:
+    hits = sum(3 for word in ("万代", "BANDAI", "高达", "GUNDAM", "模型", "拼装") if word in text.upper())
+    grade = bool(km.title_grade(text))
+    scale = bool(km.title_scale(text))
+    codes = km.model_codes(text)
+    alias = any(cn.casefold() in text.casefold() or en.casefold() in text.casefold()
+                for cn, en in ALIASES if len(en) > 2)
+    if grade and (codes or alias or "GUNDAM" in text.upper()):
+        return 12 + hits + cjk
+    if codes and (hits or alias or scale):
+        return 12 + cjk
+    if cjk < 3 or (not hits and not grade):
         return 0
-    hits = sum(3 for word in ("万代", "BANDAI", "高达", "GUNDAM", "模型", "拼装") if word in text)
-    has_grade = any(pattern.search(text) for pattern, _ in GRADE_PATTERNS)
-    has_scale = bool(SCALE_RE.search(text))
-    if not hits and not has_grade:
-        return 0
-    return cjk + hits + (4 if has_grade else 0) + (2 if has_scale else 0)
+    return cjk + hits + (4 if grade else 0) + (2 if scale else 0)
 
 
 def extract_grade(text: str) -> tuple[str, str]:
@@ -675,23 +678,16 @@ def extract_scale(text: str) -> tuple[str, str]:
 
 
 def close_unbalanced_brackets(text: str) -> str:
-    """OCR 常把右括号漏掉，这里把没闭合的左括号连同后面的内容去掉。"""
+    """保留未闭合括号内的型号和版本，避免把改修型误作普通版。"""
     for left, right in (("（", "）"), ("(", ")"), ("[", "]"), ("【", "】"), ("《", "》")):
         if text.count(left) > text.count(right):
-            index = text.rfind(left)
-            text = text[:index]
+            text += right
     return text.strip(" -_—–·•,，、;；:：/|")
 
 
 def looks_bundled(text: str, name: str) -> bool:
     """标题里出现多个级别词或斜杠，通常表示一条链接里有多台机体。"""
-    grade_hits = len(
-        re.findall(
-            r"(?<![A-Za-z0-9])(?:HGUC|HGCE|HGBF|HGTWFM|HG|MG|RG|PG|EG|SD)(?![A-Za-z0-9])",
-            text,
-            re.IGNORECASE,
-        )
-    )
+    grade_hits = len(km.grade_tokens(text))
     if grade_hits >= 2:
         return True
     return "/" in name and len(CJK_RE.findall(name)) >= 6
@@ -699,10 +695,12 @@ def looks_bundled(text: str, name: str) -> bool:
 
 def clean_title(text: str) -> dict:
     """把商品标题清成机体名，并拆出级别、比例。"""
-    value = normalize_number_spacing(text)
+    value = normalize_number_spacing(km.normalize_text(text))
+    token = km.title_grade(value)
     value = PRICE_RE.sub(" ", value)
     value = re.sub(r"[℃°]\s*C?", " ", value)
-    value = re.sub(r"[×xX]\s*\d+", " ", value)
+    # Strip only independent quantities, never the X in RX782 or ZGMF-X20A.
+    value = re.sub(r"(?:×|(?<![A-Za-z0-9-])[xX])\s*\d+(?![A-Za-z0-9])", " ", value)
     value = re.sub(r"共\s*\d+\s*件", " ", value)
     for char in "〖〗【】「」『』":
         value = value.replace(char, "")
@@ -711,7 +709,7 @@ def clean_title(text: str) -> dict:
     # 避免先把「43」拆成「3」。
     for brand in ("万代", "BANDAI"):
         index = value.find(brand)
-        if 0 < index <= 6:
+        if 0 < index <= 6 and not km.title_grade(value[:index]) and not km.model_codes(value[:index]):
             value = value[index:]
             break
 
@@ -722,20 +720,22 @@ def clean_title(text: str) -> dict:
             break
         grade = grade or found
     scale, value = extract_scale(value)
+    if token in {"FM", "FULL MECHANICS", "RE/100", "RE100"} and not scale:
+        scale = "1/100"
 
     value = SERIAL_DIGITS_RE.sub(" ", value)
-    value = re.sub(r"(?<=\s)\d(?=\s|$)", " ", value)
+    value = re.sub(r"\s+\d\s*$", " ", value)
     for word in sorted(TITLE_NOISE, key=len, reverse=True):
         value = re.sub(re.escape(word), " ", value, flags=re.IGNORECASE)
 
     value = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", value)
     value = re.sub(r"\s+", " ", value).strip()
-    # 商品标题常用「原型机」作附加描述，保留机体名即可。
-    value = re.sub(r"原型机$", "", value).strip()
     leading_number = re.match(r"^\s*(\d{1,4})\s*(?=[\u4e00-\u9fff])", value)
     if leading_number and leading_number.group(1) not in {"00", "01", "02", "03", "08", "09", "78", "88"}:
         value = value[leading_number.end():]
     value = close_unbalanced_brackets(value)
+    if km.variants(token) & km.GRADE_VARIANTS and value:
+        value = f"{token} {value}"
     return {"name": value, "grade": grade, "scale": scale}
 
 
@@ -743,7 +743,7 @@ def format_ocr_name(name: str, grade: str) -> str:
     """OCR 预览名称统一为「级别 + 名字」，级别仍是独立字段。"""
     value = str(name or "").strip()
     grade = str(grade or "").strip().upper()
-    if not value or grade not in GRADE_KEYS or grade == "OTHER":
+    if not value or grade not in GRADE_KEYS or grade == "OTHER" or km.title_grade(value) in {"MGEX", "MGSD", "PGU"}:
         return value[:60]
     match = re.match(rf"^{re.escape(grade)}(?=\s+|[\u4e00-\u9fff])", value, re.IGNORECASE)
     if match:
@@ -838,19 +838,15 @@ def result_score(result: dict, input_name: str) -> int:
 
 
 def merged_name_candidates(service: CatalogService, name: str) -> list[str]:
-    """把本地清洗候选与百度全网搜索联想词合并，供官方/资料库继续匹配。"""
+    """Only expand a miss. Never send complete order lines to a suggestion service."""
     base = lookup_candidates(name)
-    merged: list[str] = []
+    if not base:
+        return []
     try:
         web = service.web_name_suggestions(name)
     except Exception:
         web = []
-    ordered = [*base[:4], *web, *base[4:]]
-    for value in ordered:
-        value = str(value or "").strip()
-        if value and value not in merged:
-            merged.append(value)
-    return merged[:12]
+    return list(dict.fromkeys([*base[1:3], *web, *base[3:]]))[:8]
 
 
 def lookup_name(
@@ -873,17 +869,20 @@ def lookup_name(
             continue
         if result.get("status") != "matched":
             continue
-        if not names_compatible(input_name, str(result.get("name") or "")):
+        # A shorter search term must not silently erase a version, grade or code.
+        if grade and grade != "OTHER" and result.get("grade") not in (None, "", grade):
+            continue
+        if scale and result.get("scale") and result["scale"] != scale:
+            continue
+        exact_local = result.get("local") and candidate == input_name
+        if not exact_local and not names_compatible(input_name, result.get("name") or ""):
             continue
         score = result_score(result, input_name)
         if best is None or score > best[0]:
             best = (score, candidate, result)
-        if score >= 9:
+        if result.get("image") or score >= 9:
             break
     return best
-
-
-_CODE_RE = re.compile(r"(?<![A-Z0-9])([A-Z]{1,6}-?\d{1,4}(?:-[A-Z0-9]+)*)", re.IGNORECASE)
 
 
 def _name_cjk_core(value: str) -> str:
@@ -891,7 +890,7 @@ def _name_cjk_core(value: str) -> str:
 
 
 def _name_codes(value: str) -> set[str]:
-    return {match.group(1).upper().replace("-", "") for match in _CODE_RE.finditer(str(value or ""))}
+    return km.model_codes(value)
 
 
 def _name_core_extension(input_core: str, result_core: str) -> bool:
@@ -935,29 +934,26 @@ def official_name_preferred(input_name: str, official_title: str) -> bool:
 
 
 def names_compatible(input_name: str, result_name: str) -> bool:
-    """Reject an online match whose Chinese core name is a different suit.
+    return bool(km.identity_score(input_name, result_name, ALIASES))
 
-    Official keyword search is a substring search, so a noisy OCR title can
-    return a different Zaku/Gundam variant. English-only results (Gunpla
-    Hangar) are kept and scored separately.
-    """
-    result_name = strip_official_prefix(result_name)
-    input_core = _name_cjk_core(input_name)
-    result_core = _name_cjk_core(result_name)
-    if not input_core or not result_core:
-        return True
-    if input_core != result_core and not _name_core_extension(input_core, result_core):
-        if input_core.startswith(result_core):
-            suffix = input_core[len(result_core):]
-            if suffix.casefold() not in {"巴比隆", "papillon"}:
-                return False
-        else:
-            return False
-    input_codes = _name_codes(input_name)
-    result_codes = _name_codes(result_name)
-    if input_codes and result_codes and not (input_codes & result_codes):
-        return False
-    return True
+
+def _product_blocks(lines: list[dict]) -> list[list[dict]]:
+    """Treat badges and prices as separate spans, not as reasons to discard a whole title."""
+    groups = []
+    for block in cluster_blocks(lines):
+        group = []
+        for line in block["lines"]:
+            text = re.sub(r"百亿(?:补贴|外贴|孙贴)|品牌|免运费|包邮|已售\s*\d+\+?", " ", line["text"]).strip()
+            if not text or is_ui_noise(text):
+                continue
+            if km.title_grade(text) and product_score(text) >= 10 and any(
+                    km.title_grade(prev["text"]) and product_score(prev["text"]) >= 10 for prev in group):
+                groups.append(group)
+                group = []
+            group.append({**line, "text": text})
+        if group:
+            groups.append(group)
+    return groups
 
 
 def image_candidates(data: dict) -> list[dict]:
@@ -967,37 +963,25 @@ def image_candidates(data: dict) -> list[dict]:
         return []
     height = median_height(lines)
     cutoff = candidate_cutoff(lines, height)
-    blocks = cluster_blocks(lines)
+    if cutoff is not None:
+        lines = [line for line in lines if line["y"] <= cutoff]
     found: list[dict] = []
-    seen: set[str] = set()
-    for block in blocks:
-        if cutoff is not None and block["top"] > cutoff:
-            continue
-        kept = [
-            line["text"]
-            for line in block["lines"]
-            if not is_price_line(line["text"]) and not is_ui_noise(line["text"])
-        ]
-        if any(CJK_RE.search(item) for item in kept):
-            kept = [
-                item
-                for item in kept
-                if len(CJK_RE.findall(item)) >= 2 or len(re.findall(r"[A-Za-z]", item)) < 6
-            ]
-        text = " ".join(kept).strip()
+    seen = set()
+    for group in _product_blocks(lines):
+        text = " ".join(line["text"] for line in group if not is_price_line(line["text"])).strip()
         if not text:
             continue
         score = product_score(text)
         if score < 10:
             continue
         parsed = clean_title(text)
-        key = norm_key(parsed["name"])
-        if not key or key in seen:
+        key = (norm_key(parsed["name"]), parsed["grade"], parsed["scale"])
+        if not key[0] or key[0] in {"高达", "gundam", "gunpla"} or key in seen:
             continue
         seen.add(key)
         parsed["block"] = text
         parsed["score"] = score
-        parsed["price"] = block_price(block["text"])
+        parsed["price"] = block_price(" ".join(line["text"] for line in group))
         found.append(parsed)
     return found
 
@@ -1026,19 +1010,18 @@ def scan_ocr_data(
     entries: list[dict] = []
 
     def resolve(candidate: dict) -> tuple[int, str, dict] | None:
+        name, grade, scale = (candidate[k] for k in ("name", "grade", "scale"))
+        if looks_bundled(candidate["block"], name):
+            return None
         if offline:
-            return None
-        try:
-            return lookup_name(
-                service,
-                merged_name_candidates(service, candidate["name"]),
-                candidate["grade"] or "",
-                candidate["scale"] or "",
-                candidate["name"],
-                max_tries=8,
-            )
-        except Exception:
-            return None
+            result = service.lookup({"name": name, "grade": grade, "scale": scale, "offline": True})
+            return (result_score(result, name), name, result) if result.get("status") == "matched" else None
+        # Direct/local hits need neither web suggestions nor extra round trips.
+        direct = lookup_name(service, [name], grade, scale, name)
+        if direct:
+            return direct
+        expanded = [q for q in merged_name_candidates(service, name) if names_compatible(name, q)]
+        return lookup_name(service, expanded, grade, scale, name, max_tries=1)
 
     if offline or len(candidates) == 1:
         bests = [resolve(candidate) for candidate in candidates]
@@ -1054,14 +1037,25 @@ def scan_ocr_data(
         result = best[2] if best else {}
         kit, meta = build_kit({"name": name, "grade": grade, "scale": scale}, result, args, service)
 
-        if name_mode == "auto" and meta["official"]:
+        if name_mode == "auto" and result.get("local"):
+            # Explicit bilingual aliases have been verified against packaged box art.
+            if not km.model_codes(name) or km.model_codes(name) == km.model_codes(meta["official"]):
+                kit["name"] = meta["official"] or name
+                if meta["notes"].startswith("官方名称差异较大"):
+                    meta["notes"] = "；".join(meta["notes"].split("；")[1:])
+        elif name_mode == "auto" and meta["official"]:
             official = strip_official_prefix(meta["official"])
             official_name = official[:60]
             if official_name_preferred(kit["name"], official) and norm_key(official_name) != norm_key(kit["name"]):
                 kit["name"] = official_name
                 meta["notes"] = trim_note(meta["notes"], "按官方名称规范")
 
-        if looks_bundled(candidate["block"], kit["name"]):
+        if name_mode == "auto" and (
+            km.model_codes(name) - km.model_codes(kit["name"]) or km.variants(name) - km.variants(kit["name"])
+        ):
+            kit["name"] = name
+        bundled = looks_bundled(candidate["block"], kit["name"])
+        if bundled:
             meta["notes"] = trim_note(meta["notes"], "标题疑似包含多台机体，请核对")
         if best and best[1] != name:
             meta["notes"] = trim_note(meta["notes"], f"按候选「{best[1]}」匹配")
@@ -1083,6 +1077,9 @@ def scan_ocr_data(
                 "raw": candidate["block"],
                 "candidate": name,
                 "matched": bool(best),
+                "coverTitle": result.get("coverTitle") or meta["official"],
+                "suggestedImage": result.get("suggestedImage", ""),
+                "needsReview": bundled or not best or bool(result.get("reviewCover")) or not kit["image"],
                 "matched_name": best[1] if best else "",
             }
         )

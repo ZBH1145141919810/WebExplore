@@ -36,6 +36,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
+import kit_match as km
 from catalog import CatalogService  # noqa: E402
 
 GRADE_KEYS = {"HG", "RG", "MG", "PG", "MEGA", "EG", "SD", "OTHER"}
@@ -75,6 +76,7 @@ GRADE_TOKENS = [
     (r"HGAC", "HG"),
     (r"HGFC", "HG"),
     (r"HGPO", "HG"),
+    (r"HG(?:GBM|AW|BD|WFM|AGE)", "HG"),
     (r"MGEX", "MG"),
     (r"MGSD", "SD"),
     (r"SDCS", "SD"),
@@ -167,7 +169,7 @@ def implied_scale(grade: str, token: str) -> str:
 
 def parse_line(raw: str) -> dict:
     """从一行文本里拆出级别、比例和机体名。"""
-    text = raw.strip()
+    text = km.normalize_text(raw)
     grade = ""
     token = ""
     for pattern, key in GRADE_PATTERNS:
@@ -188,7 +190,10 @@ def parse_line(raw: str) -> dict:
     else:
         scale = implied_scale(grade, token)
 
-    return {"name": clean_input_name(text), "grade": grade, "scale": scale}
+    name = clean_input_name(text)
+    if token and km.variants(token) & km.GRADE_VARIANTS and name:
+        name = f"{token.upper()} {name}"
+    return {"name": name, "grade": grade, "scale": scale}
 
 
 def strip_official_prefix(title: str) -> str:
@@ -247,9 +252,7 @@ def lookup_items(service: CatalogService, items: list[dict], offline: bool) -> l
             chunk_results = []
             for item in chunk:
                 try:
-                    found = service._local_match(  # noqa: SLF001 - 复用内置资料库匹配
-                        item["name"], item["grade"], item["scale"]
-                    )
+                    found = service.lookup({**item, "offline": True})
                 except Exception:
                     found = None
                 chunk_results.append(found or {"status": "not_found"})
@@ -312,6 +315,8 @@ def build_kit(item: dict, result: dict, args: argparse.Namespace, service: Catal
     notes: list[str] = []
     if name_note:
         notes.append(name_note)
+    if result.get("reviewCover"):
+        notes.append("候选封面待确认，未自动写入")
     if item["grade"] and result_grade and result_grade != "OTHER" and item["grade"] != result_grade:
         notes.append(f"级别不一致（输入 {item['grade']} / 资料 {result_grade}）")
     if args.note_source and result.get("source"):

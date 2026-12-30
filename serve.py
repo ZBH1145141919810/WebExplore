@@ -2121,6 +2121,7 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                 "/serve.py",
                 "/share_public.py",
                 "/catalog.py",
+                "/kit_match.py",
                 "/catalog.json",
             }
             or path.endswith(".service")
@@ -3775,6 +3776,9 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                     "raw": entry["raw"],
                     "candidate": entry["candidate"],
                     "matched": entry["matched"],
+                    "coverTitle": entry.get("coverTitle", ""),
+                    "suggestedImage": entry.get("suggestedImage", ""),
+                    "needsReview": entry.get("needsReview", False),
                     "duplicate": auto_import.kit_key(kit) in existing,
                 }
             )
