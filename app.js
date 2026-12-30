@@ -130,13 +130,6 @@
     'SD高达 FORCE',
     '其他作品',
   ];
-  const COVER_LIBRARY = [
-    { pattern: /基拉多加|基拉德卡|雷兹|列兹/i, image: '/covers/hguc-geara-doga-rezin-flat.jpg' },
-    { pattern: /扎古.*(?:F2|II|吉翁|吉分|样式)|(?:F2|II).*扎古/i, image: '/covers/hguc-zaku-ii-f2-zeon-flat.jpg' },
-    { pattern: /海兹尔|黑兹尔|TR-?1|HAZEL/i, image: '/covers/hguc-gundam-tr-1-hazel-ii-flat.jpg' },
-    { pattern: /Ez-?8|EZ8/i, image: '/covers/hguc-gundam-ez8-flat.jpg' },
-  ];
-
   const GRADES = {
     HG: { label: 'HG', name: 'High Grade', color: '#3d6d9e', filterLabel: 'HG' },
     RG: { label: 'RG', name: 'Real Grade', color: '#b34f3f', filterLabel: 'RG' },
@@ -641,6 +634,8 @@
     refreshSocialOverview({ silent: true });
     startPresenceHeartbeat();
     startSharedPolling();
+    window.OrderCenter?.start({ userId: state.user.id, showToast, openDialog, closeDialog,
+      openSettingsDialog, openOcrDialog, openPhotoLightbox, applySharedArchive, compressImage });
     renderAll();
     restoreCollectionViewState();
     updateActiveNav();
@@ -1131,6 +1126,7 @@
      ------------------------------------------------------- */
   function bindSettingsEvents() {
     els.settingsBtn.addEventListener('click', () => openSettingsDialog('security'));
+    els.settingsOrdersTab.addEventListener('click', () => setSettingsHubTab('orders'));
     els.settingsProfileTab.addEventListener('click', () => setSettingsHubTab('profile'));
     els.settingsSecurityTab.addEventListener('click', () => setSettingsHubTab('security'));
     els.settingsCircleTab.addEventListener('click', () => setSettingsHubTab('circle'));
@@ -1217,7 +1213,7 @@
   }
 
   function setSettingsHubTab(tab) {
-    const allowed = ['profile', 'security', 'circle', 'display', 'help'];
+    const allowed = ['profile', 'security', 'circle', 'display', 'help', 'orders'];
     const selected = allowed.includes(tab) ? tab : 'security';
     const tabs = {
       profile: els.settingsProfileTab,
@@ -1225,6 +1221,7 @@
       circle: els.settingsCircleTab,
       display: els.settingsDisplayTab,
       help: els.settingsHelpTab,
+      orders: els.settingsOrdersTab,
     };
     const panels = {
       profile: els.settingsPanelProfile,
@@ -1232,6 +1229,7 @@
       circle: els.settingsPanelCircle,
       display: els.settingsPanelDisplay,
       help: els.settingsPanelHelp,
+      orders: els.settingsPanelOrders,
     };
     Object.entries(tabs).forEach(([key, button]) => {
       button.classList.toggle('is-active', key === selected);
@@ -1240,6 +1238,7 @@
     Object.entries(panels).forEach(([key, panel]) => {
       panel.hidden = key !== selected;
     });
+    if (selected === 'orders') window.OrderCenter?.privacy();
     if (selected === 'display') refreshLandscapeControls();
     if (selected === 'circle') {
       loadCircleManagement();
@@ -3560,6 +3559,8 @@
     els.footerLogout = byId('footerLogout');
 
     els.settingsDialog = byId('settingsDialog');
+    els.settingsOrdersTab = byId('settingsOrdersTab');
+    els.settingsPanelOrders = byId('settingsPanelOrders');
     els.settingsProfileTab = byId('settingsProfileTab');
     els.settingsSecurityTab = byId('settingsSecurityTab');
     els.settingsDisplayTab = byId('settingsDisplayTab');
@@ -3809,6 +3810,8 @@
     els.coverPreview = byId('coverPreview');
     els.coverFile = byId('coverFile');
     els.coverReset = byId('coverReset');
+    els.matchCoverBtn = byId('matchCoverBtn');
+    els.coverSuggestion = byId('coverSuggestion');
     els.coverUrl = byId('coverUrl');
     els.coverFeedback = byId('coverFeedback');
     els.nameInput = byId('nameInput');
@@ -4202,6 +4205,7 @@
 
   async function handleLogout() {
     closeAccountMenu();
+    window.OrderCenter?.stop();
     stopPresenceHeartbeat();
     els.logoutBtn.disabled = true;
     els.footerLogout.disabled = true;
@@ -5575,6 +5579,10 @@
     state.draftPhotos = storedPhotos.slice(0, MAX_KIT_PHOTOS);
 
     els.kitForm.reset();
+    beforeBoxArt = null;
+    els.matchCoverBtn.parentElement.hidden = !isSharedMode();
+    clearCoverSuggestion();
+    window.clearTimeout(urlPreviewTimer);
     els.editorKicker.textContent = kit ? 'EDIT RECORD / 修改档案' : 'NEW RECORD / 新建档案';
     els.editorTitle.textContent = kit ? '修改机体档案' : '录入新机体';
     els.formDelete.hidden = !kit;
@@ -5627,6 +5635,99 @@
     els.ratingReadout.textContent = state.draftRating > 0
       ? `${state.draftRating} / 5`
       : '未评分';
+  }
+
+  function coverKey(kit) {
+    return JSON.stringify([kit.name.trim(), kit.grade, kit.scale]);
+  }
+
+  function editorIdentity() {
+    return { name: els.nameInput.value.trim(), grade: els.gradeInput.value, scale: els.scaleInput.value };
+  }
+
+  function boxArtChoice(cover) {
+    const src = safeImageUrl(cover.suggestedImage || cover.image);
+    if (!src) return '';
+    const title = cover.coverTitle || cover.name || '候选盒绘';
+    const info = [cover.source, cover.grade, cover.scale].filter(Boolean).join(' · ');
+    return '<div class="box-art-choice">' +
+      '<button type="button" data-photo-view="0" aria-label="放大候选盒绘">' +
+      '<img src="' + escapeHTML(src) + '" alt="候选盒绘"></button>' +
+      '<div><small>' + escapeHTML(info) + '</small><strong>' + escapeHTML(title) + '</strong>' +
+      '<button type="button" class="btn btn-primary btn-sm" data-use-cover>使用这张盒绘</button></div></div>';
+  }
+
+  async function findBoxArt(kit) {
+    const { name, grade, scale } = kit;
+    const data = await apiRequest('/api/catalog/lookup', {
+      method: 'POST', body: { items: [{ name, grade, scale }] }, timeout: 60000,
+    });
+    const result = (data.results || [])[0];
+    if (!result || !safeImageUrl(result.suggestedImage || result.image)) {
+      throw new Error(result?.message || '未找到对应盒绘。请补充型号、版本或检查级别和比例。');
+    }
+    return result;
+  }
+
+  let coverRequest = 0;
+  let editorSuggestion = null;
+  let beforeBoxArt = null;
+
+  function invalidateEditorMatch() {
+    clearCoverSuggestion();
+    if (!beforeBoxArt) return;
+    state.draftImage = beforeBoxArt.image;
+    els.coverUrl.value = beforeBoxArt.url;
+    beforeBoxArt = null;
+    updateCoverPreview();
+    setCoverFeedback('机体信息已变更，已撤销本次盒绘选择。请重新匹配。');
+  }
+
+  function clearCoverSuggestion() {
+    coverRequest += 1;
+    editorSuggestion = null;
+    els.coverSuggestion.hidden = true;
+    els.coverSuggestion.textContent = '';
+    els.matchCoverBtn.disabled = false;
+  }
+
+  async function matchEditorCover() {
+    clearCoverSuggestion();
+    const kit = editorIdentity();
+    const request = coverRequest;
+    const panel = els.coverSuggestion;
+    panel.hidden = false;
+    if (!kit.name) {
+      panel.textContent = '请先填写机体名称。';
+      els.nameInput.focus();
+      return;
+    }
+    els.matchCoverBtn.disabled = true;
+    panel.textContent = '正在匹配盒绘…';
+    try {
+      const result = await findBoxArt(kit);
+      if (request !== coverRequest || !els.editorDialog.open || coverKey(kit) !== coverKey(editorIdentity())) return;
+      editorSuggestion = { ...result, key: coverKey(kit) };
+      panel.innerHTML = boxArtChoice(result);
+    } catch (error) {
+      if (request === coverRequest) panel.textContent = error.message || '查找失败，请重试。';
+    } finally {
+      if (request === coverRequest) els.matchCoverBtn.disabled = false;
+    }
+  }
+
+  function useEditorCover() {
+    const choice = editorSuggestion;
+    if (!choice || choice.key !== coverKey(editorIdentity())) return;
+    if (!beforeBoxArt) beforeBoxArt = { image: state.draftImage, url: els.coverUrl.value };
+    window.clearTimeout(urlPreviewTimer);
+    els.coverUrl.value = '';
+    els.coverUrl.classList.remove('is-invalid');
+    state.draftImage = safeImageUrl(choice.suggestedImage || choice.image);
+    updateCoverPreview();
+    clearCoverSuggestion();
+    setCoverFeedback('已选用盒绘，保存档案后生效。');
+    showToast('已选用盒绘，保存档案后生效');
   }
 
   function updateCoverPreview() {
@@ -6294,7 +6395,6 @@
      ------------------------------------------------------- */
   const OCR_MAX_FILES = 10;
   const OCR_MAX_BYTES = 10 * 1024 * 1024;
-  const OCR_SCAN_TIMEOUT = 180000;
   const OCR_FILE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/tiff'];
 
   function isOcrImage(file) {
@@ -6339,6 +6439,10 @@
       showToast('正在识别上一批截图，请稍候。');
       return;
     }
+    if (els.ocrResults.querySelector('.is-editing')) {
+      showToast('请先保存或取消当前修改。');
+      return;
+    }
     const picked = [];
     for (const file of files) {
       if (picked.length >= OCR_MAX_FILES) {
@@ -6357,12 +6461,14 @@
   async function scanOcrFiles(files) {
     state.ocrBusy = true;
     for (let index = 0; index < files.length; index += 1) {
+      if (!els.ocrDialog.open) break;
       const file = files[index];
       const chip = addOcrChip(file);
       setOcrChipState(chip, 'working', '识别中');
       els.ocrStatus.textContent = `正在识别 ${index + 1}/${files.length}：${truncate(file.name, 26)}`;
       try {
         const payload = await scanOcrFile(file);
+        if (!els.ocrDialog.open) break;
         const items = payload.items || [];
         setOcrChipState(chip, 'done', items.length ? `已识别 ${items.length} 台` : '无结果');
         if (items.length) {
@@ -6397,39 +6503,9 @@
     if (node) node.textContent = label;
   }
 
-  async function scanOcrFile(file, { refresh = false } = {}) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), OCR_SCAN_TIMEOUT);
-    try {
-      const scanUrl = refresh
-        ? `/api/ocr/scan?refresh=1&t=${Date.now()}`
-        : '/api/ocr/scan';
-      const response = await fetch(scanUrl, {
-        method: 'POST',
-        cache: 'no-store',
-        signal: controller.signal,
-        headers: { 'Content-Type': file.type || 'image/png' },
-        body: file,
-      });
-      const text = await response.text();
-      let payload = null;
-      if (text) {
-        try {
-          payload = JSON.parse(text);
-        } catch (error) {
-          throw new Error('服务器返回了无法解析的数据。');
-        }
-      }
-      if (!response.ok) {
-        throw new Error((payload && payload.error) || `识别失败（${response.status}）`);
-      }
-      return payload || {};
-    } catch (error) {
-      if (error.name === 'AbortError') throw new Error('识别超时，请重试。');
-      throw error;
-    } finally {
-      window.clearTimeout(timer);
-    }
+  async function scanOcrFile(file) {
+    // The order service always uses a fresh, short-lived OCR workspace.
+    return window.OrderCenter.classic(file);
   }
 
   function ocrGradeOptions(selected) {
@@ -6449,14 +6525,14 @@
     const grade = GRADES[kit.grade] || GRADES.OTHER;
     const image = safeImageUrl(kit.image);
     const price = item.price === null || item.price === undefined ? '' : String(Math.round(Number(item.price) * 100) / 100);
-    const needsReview = /差异较大|疑似包含多台|未匹配/.test(item.notes || '');
+    const needsReview = !item.imported && (item.needsReview ?? /差异较大|疑似包含多台|未匹配/.test(item.notes || ''));
+    const candidate = item.suggestedImage && !item.imported ? boxArtChoice({ ...kit, ...item }) : '';
     const coverValue = /^data:/i.test(String(kit.image || '')) ? '' : String(kit.image || '');
     return `
-      <article class="ocr-item${item.duplicate ? ' is-duplicate' : ''}${item.manual ? ' is-manual' : ''}" data-ocr-index="${index}">
-        <input class="ocr-pick" type="checkbox" data-ocr-pick="${index}" ${item.selected ? 'checked' : ''} aria-label="导入 ${escapeHTML(kit.name || '机体')}">
-        <div class="ocr-thumb" style="--grade-color:${escapeHTML(grade.color || '#8a8a8a')}">
-          ${image ? `<img src="${escapeHTML(image)}" alt="" loading="lazy">` : `<span>${escapeHTML(grade.label || 'OTHER')}</span>`}
-        </div>
+      <article class="ocr-item${item.imported ? ' is-imported' : ''}${item.duplicate ? ' is-duplicate' : ''}${item.manual ? ' is-manual' : ''}" data-ocr-index="${index}">
+        <input class="ocr-pick" type="checkbox" data-ocr-pick="${index}" ${item.imported ? 'disabled' : ''} ${item.selected ? 'checked' : ''} aria-label="导入 ${escapeHTML(kit.name || '机体')}">
+        ${image ? '<button type="button" class="ocr-thumb" data-photo-view="0" aria-label="放大当前盒绘"><img src="' + escapeHTML(image) + '" alt="机体盒绘"></button>'
+          : '<div class="ocr-thumb"><span>' + escapeHTML(grade.label || 'OTHER') + '</span></div>'}
         <div class="ocr-info">
           <div class="ocr-title-row">
             <h4>${escapeHTML(kit.name || '未命名机体')}</h4>
@@ -6467,12 +6543,15 @@
             <span>${escapeHTML((STATUS[kit.status] || STATUS.backlog).label)}</span>
             ${kit.series ? `<span>${escapeHTML(kit.series)}</span>` : '<span>出处未识别</span>'}
             ${price ? `<span>¥${escapeHTML(price)}</span>` : ''}
+            ${item.imported ? '<span class="ocr-tag">已导入</span>' : ''}
             ${needsReview ? '<span class="ocr-tag is-warn">请核对</span>' : ''}
             ${item.manual ? '<span class="ocr-tag is-manual">已修改</span>' : ''}
             ${item.duplicate ? '<span class="ocr-tag">档案里已有</span>' : ''}
           </p>
           <p class="ocr-official">${escapeHTML(item.official || '资料库未匹配')}${item.source ? ` · ${escapeHTML(item.source)}` : ''}${item.notes ? ` · ${escapeHTML(item.notes)}` : ''}</p>
+          ${item.raw ? '<details class="ocr-evidence"><summary>核对识别原文</summary><p>' + escapeHTML(item.raw) + '</p></details>' : ''}
         </div>
+        ${candidate}
         <div class="ocr-editor">
           <div class="ocr-editor-grid">
             <label class="ocr-edit-field is-wide"><span>机体名称</span><input type="text" maxlength="60" data-ocr-field="name" value="${escapeHTML(kit.name || '')}"></label>
@@ -6481,14 +6560,14 @@
             <label class="ocr-edit-field is-wide"><span>作品出处</span><input type="text" maxlength="40" data-ocr-field="series" value="${escapeHTML(kit.series || '')}" placeholder="例如：机动战士高达"></label>
             <label class="ocr-edit-field"><span>制作状态</span><select data-ocr-field="status">${ocrStatusOptions(kit.status)}</select></label>
             <label class="ocr-edit-field"><span>实付价格</span><input type="number" min="0" step="0.01" data-ocr-field="price" value="${escapeHTML(price)}" placeholder="留空不记录"></label>
-            <label class="ocr-edit-field is-wide"><span>封面链接</span><input type="text" maxlength="2000" data-ocr-field="image" value="${escapeHTML(coverValue)}" placeholder="留空使用当前封面"></label>
+            <label class="ocr-edit-field is-wide"><span>封面链接</span><input type="text" maxlength="2000" data-ocr-field="image" value="${escapeHTML(coverValue)}" placeholder="留空移除当前封面"></label>
             <label class="ocr-edit-field is-wide"><span>官方名称</span><input type="text" maxlength="120" data-ocr-field="official" value="${escapeHTML(item.official || '')}" placeholder="资料库匹配到的官方名称"></label>
             <label class="ocr-edit-field"><span>图片来源</span><input type="text" maxlength="120" data-ocr-field="source" value="${escapeHTML(item.source || '')}" placeholder="识别来源"></label>
             <label class="ocr-edit-field"><span>识别备注</span><input type="text" maxlength="240" data-ocr-field="notes" value="${escapeHTML(item.notes || '')}" placeholder="例如：请核对 / 已手动修改"></label>
           </div>
           <div class="ocr-editor-actions">
             <button class="btn btn-primary btn-sm" type="button" data-ocr-save>保存修改</button>
-            <button class="btn btn-ghost btn-sm" type="button" data-ocr-search-cover>全网搜索封面</button>
+            <button class="btn btn-ghost btn-sm" type="button" data-ocr-search-cover>匹配盒绘</button>
             <button class="btn btn-ghost btn-sm" type="button" data-ocr-cancel>取消</button>
           </div>
         </div>
@@ -6504,7 +6583,7 @@
   function appendOcrItems(items, sourceFile = null) {
     for (const item of items) {
       if (!item || !item.kit) continue;
-      item.selected = !item.duplicate;
+      item.selected = !item.duplicate && !item.needsReview;
       item.sourceFile = sourceFile;
       item.sourceName = sourceFile ? sourceFile.name : '';
       state.ocrItems.push(item);
@@ -6540,14 +6619,16 @@
     const failures = [];
     try {
       for (let index = 0; index < sourceFiles.length; index += 1) {
+        if (!els.ocrDialog.open) break;
         const file = sourceFiles[index];
         els.ocrStatus.textContent = `正在重新识别 ${index + 1}/${sourceFiles.length}：${truncate(file.name, 26)}`;
         try {
-          const payload = await scanOcrFile(file, { refresh: true });
+          const payload = await scanOcrFile(file);
+          if (!els.ocrDialog.open) break;
           const items = payload.items || [];
           state.ocrItems = state.ocrItems.filter((entry) => entry.sourceFile !== file);
           for (const item of items) {
-            item.selected = !item.duplicate;
+            item.selected = !item.duplicate && !item.needsReview;
             item.sourceFile = file;
             item.sourceName = file.name;
             state.ocrItems.push(item);
@@ -6599,6 +6680,8 @@
     const price = priceNumber === null || !Number.isFinite(priceNumber) || priceNumber < 0
       ? null
       : Math.round(priceNumber * 100) / 100;
+    const previousKey = coverKey(item.kit);
+    const previousImage = item.kit.image;
     item.kit = {
       ...item.kit,
       name: name.slice(0, 60),
@@ -6613,68 +6696,95 @@
     item.official = officialInput ? officialInput.value.trim().slice(0, 120) : item.official;
     item.source = sourceInput ? sourceInput.value.trim().slice(0, 120) : item.source;
     item.notes = notesInput ? notesInput.value.trim().slice(0, 240) : item.notes;
+    if (previousKey !== coverKey(item.kit)) {
+      if (previousImage === item.kit.image) item.kit.image = '';
+      item.suggestedImage = '';
+      item.official = '';
+      item.coverTitle = '';
+      item.source = '';
+      item.notes = '';
+      item.duplicate = state.kits.some((kit) => duplicateModelKey(kit) === duplicateModelKey(item.kit));
+      item.selected = false;
+      item.needsReview = !item.kit.image;
+    } else if (previousImage !== item.kit.image) {
+      item.suggestedImage = '';
+      item.source = '';
+      item.needsReview = !item.kit.image;
+    }
+    if (item.needsReview) item.selected = false;
     item.manual = true;
     return item;
   }
 
   function saveOcrItemEdit(row) {
-    if (!applyOcrEditValues(row)) return;
-    renderOcrItems();
+    const item = applyOcrEditValues(row);
+    if (item) refreshOcrRow(row, item);
+  }
+
+  function refreshOcrRow(row, item) {
+    row.outerHTML = ocrItemMarkup(item, Number(row.dataset.ocrIndex));
+    updateOcrImportState();
   }
 
   async function searchOcrCover(row) {
-    if (!row || state.ocrBusy) return;
+    if (!row || state.ocrBusy || els.ocrResults.querySelectorAll('.is-editing').length > 1) {
+      showToast('请先保存其他行的修改。');
+      return;
+    }
     const item = applyOcrEditValues(row);
     if (!item) return;
     const button = row.querySelector('[data-ocr-search-cover]');
-    if (button) {
-      button.disabled = true;
-      button.textContent = '搜索中…';
-    }
+    button.textContent = '搜索中…';
+    row.querySelector('.ocr-editor').inert = true;
+    state.ocrBusy = true;
+    updateOcrImportState();
     try {
-      const payload = await apiRequest('/api/catalog/lookup', {
-        method: 'POST',
-        body: {
-          items: [{
-            name: item.kit.name,
-            grade: item.kit.grade,
-            scale: item.kit.scale,
-          }],
-        },
-        timeout: 60000,
-      });
-      const result = (payload.results || [])[0];
-      if (!result || !result.image) {
-        if (button) {
-          button.disabled = false;
-          button.textContent = '全网搜索封面';
-        }
-        showToast('没有找到可用封面，可以换一个名称再搜索。', { type: 'error', duration: 7000 });
-        return;
-      }
-      item.kit.image = result.image;
-      item.source = result.source || item.source;
-      if (!item.official && result.name) item.official = result.name;
-      if (!item.kit.series && result.series) item.kit.series = result.series;
-      item.manual = true;
-      renderOcrItems();
-      showToast('已从全网搜索并添加封面');
+      const result = await findBoxArt(item.kit);
+      if (!row.isConnected) return;
+      item.suggestedImage = result.suggestedImage || result.image;
+      item.coverTitle = result.coverTitle || result.name;
+      item.source = result.source || '';
+      item.official = result.name || '';
+      item.needsReview = true;
+      item.selected = false;
+      refreshOcrRow(row, item);
     } catch (error) {
-      if (button) {
-        button.disabled = false;
-        button.textContent = '全网搜索封面';
-      }
-      showToast(error.message || '封面搜索失败，请稍后重试。', { type: 'error', duration: 7000 });
+      showToast(error.message || '查找失败，请重试。', { type: 'error', duration: 7000 });
+      if (row.isConnected) refreshOcrRow(row, item);
+    } finally {
+      state.ocrBusy = false;
+      updateOcrImportState();
     }
   }
 
   function handleOcrEditClick(event) {
     const row = event.target.closest('.ocr-item');
     if (!row) return false;
+    const item = state.ocrItems[Number(row.dataset.ocrIndex)];
+    if (!item || item.imported || state.ocrBusy || event.target.closest('details, [data-photo-view]')) return true;
+    if (event.target.closest('[data-use-cover]')) {
+      if (row.classList.contains('is-editing')) {
+        showToast('请先保存修改，再确认盒绘。');
+        return true;
+      }
+      item.kit.image = safeImageUrl(item.suggestedImage);
+      item.suggestedImage = '';
+      item.manual = true;
+      item.needsReview = false;
+      item.selected = !item.duplicate;
+      item.notes = (item.notes || '').replace(/候选封面待确认，未自动写入|资料库未匹配/g, '').replace(/^；|；$/g, '');
+      refreshOcrRow(row, item);
+      return true;
+    }
+    if (event.target.closest('.box-art-choice')) return true;
     const editButton = event.target.closest('[data-ocr-edit]');
     if (editButton) {
-      const editing = row.classList.toggle('is-editing');
-      editButton.textContent = editing ? '收起编辑' : '修改信息';
+      if (row.classList.contains('is-editing')) saveOcrItemEdit(row);
+      else {
+        row.classList.add('is-editing');
+        editButton.textContent = '保存修改';
+        updateOcrImportState();
+      }
       return true;
     }
     if (event.target.closest('[data-ocr-search-cover]')) {
@@ -6686,7 +6796,7 @@
       return true;
     }
     if (event.target.closest('[data-ocr-cancel]')) {
-      renderOcrItems();
+      refreshOcrRow(row, item);
       return true;
     }
     return Boolean(event.target.closest('.ocr-editor'));
@@ -6694,7 +6804,7 @@
 
   function updateOcrImportState() {
     const picks = els.ocrResults.querySelectorAll('input[data-ocr-pick]:checked').length;
-    const disabled = picks === 0 || state.ocrBusy;
+    const disabled = picks === 0 || state.ocrBusy || Boolean(els.ocrResults.querySelector('.is-editing'));
     els.ocrImportBtn.disabled = disabled;
     els.ocrImportBtn.textContent = picks ? `导入选中（${picks}）` : '导入选中';
     if (els.ocrRescanBtn) {
@@ -6703,9 +6813,11 @@
   }
 
   async function importOcrSelection() {
+    if (state.ocrBusy || els.ocrResults.querySelector('.is-editing')) return;
     const inputs = Array.from(els.ocrResults.querySelectorAll('input[data-ocr-pick]:checked'));
     if (!inputs.length) return;
-    els.ocrImportBtn.disabled = true;
+    state.ocrBusy = true;
+    updateOcrImportState();
     let snapshot = null;
     let imported = 0;
     const failures = [];
@@ -6713,7 +6825,7 @@
     for (let index = 0; index < inputs.length; index += 1) {
       const pick = inputs[index];
       const item = state.ocrItems[Number(pick.dataset.ocrPick)];
-      if (!item || !item.kit) continue;
+      if (!item || !item.kit || item.imported) continue;
       els.ocrStatus.textContent = `正在写入档案 ${index + 1}/${inputs.length}…`;
       try {
         snapshot = await apiRequest(API_KITS, {
@@ -6738,6 +6850,7 @@
         failures.push(error.message || '写入失败');
       }
     }
+    state.ocrBusy = false;
     els.ocrStatus.textContent = '';
     if (conflictError) {
       await recoverArchiveConflict(conflictError);
@@ -7186,7 +7299,14 @@
       event.target.value = '';
     });
 
-    if (els.ocrBtn) els.ocrBtn.addEventListener('click', openOcrDialog);
+    if (els.ocrBtn) els.ocrBtn.addEventListener('click', () => {
+      if (isSharedMode() && window.OrderCenter) window.OrderCenter.open();
+      else showToast('请连接网站服务并登录后使用智能扫描。');
+    });
+    els.ocrDialog.addEventListener('close', () => {
+      window.OrderCenter?.stop();
+      resetOcrDialog();
+    });
     if (els.ocrFiles) {
       els.ocrFiles.addEventListener('change', (event) => {
         const files = Array.from(event.target.files || []);
@@ -7435,7 +7555,17 @@
       els.notesCount.textContent = String(els.notesInput.value.length);
     });
 
+    els.matchCoverBtn.addEventListener('click', matchEditorCover);
+    els.coverSuggestion.addEventListener('click', (event) => {
+      if (event.target.closest('[data-use-cover]')) useEditorCover();
+    });
+    els.editorDialog.addEventListener('close', clearCoverSuggestion);
+    els.nameInput.addEventListener('input', invalidateEditorMatch);
+    els.gradeInput.addEventListener('change', invalidateEditorMatch);
+    els.scaleInput.addEventListener('change', invalidateEditorMatch);
     els.coverUrl.addEventListener('input', () => {
+      beforeBoxArt = null;
+      clearCoverSuggestion();
       els.coverUrl.classList.remove('is-invalid');
       setCoverFeedback('');
       window.clearTimeout(urlPreviewTimer);
@@ -7450,6 +7580,9 @@
       if (!file) return;
       try {
         const dataUrl = await compressImage(file);
+        beforeBoxArt = null;
+        clearCoverSuggestion();
+        window.clearTimeout(urlPreviewTimer);
         state.draftImage = dataUrl;
         els.coverUrl.value = '';
         setCoverFeedback('封面照片已更新，保存档案后生效。');
@@ -7463,6 +7596,9 @@
     });
 
     els.coverReset.addEventListener('click', () => {
+      beforeBoxArt = null;
+      clearCoverSuggestion();
+      window.clearTimeout(urlPreviewTimer);
       state.draftImage = '';
       els.coverUrl.value = '';
       els.coverFile.value = '';

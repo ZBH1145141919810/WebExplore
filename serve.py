@@ -41,25 +41,15 @@ from catalog import CatalogService
 mimetypes.add_type("application/manifest+json", ".webmanifest")
 from social import SocialError, SocialStore
 
-import auto_import
 import moderation
-import ocr_import
+import orders
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY_BYTES = 32 * 1024 * 1024
-MAX_OCR_BYTES = 10 * 1024 * 1024
 MAX_IMPORT_SESSION_BYTES = 128 * 1024 * 1024
 IMPORT_SESSION_TTL_SECONDS = 30 * 60
 IMPORT_SESSIONS: dict[str, dict] = {}
 IMPORT_SESSIONS_LOCK = threading.Lock()
-OCR_CONTENT_TYPES = {
-    "image/png": ".png",
-    "image/jpeg": ".jpg",
-    "image/jpg": ".jpg",
-    "image/webp": ".webp",
-    "image/bmp": ".bmp",
-    "image/tiff": ".tif",
-}
 MAX_KITS = 500
 MAX_TRASH_ITEMS = 50
 TRASH_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -148,6 +138,9 @@ STATIC_ASSETS = {
     "/index.html": "index.html",
     "/styles.css": "styles.css",
     "/app.js": "app.js",
+    "/order-center.js": "order-center.js",
+    "/order-input.js": "order-input.js",
+    "/orders.css": "orders.css",
     "/favicon.svg": "favicon.svg",
     "/admin": "admin.html",
     "/admin.html": "admin.html",
@@ -1792,6 +1785,22 @@ class ArchiveStore:
             kits = [kit, *self.archive["kits"]]
             return self._commit(kits)
 
+    def create_order_kits(self, records: list[dict]) -> int:
+        """Append confirmed copies once. Existing records are never replaced."""
+        with self.lock:
+            current = self.archive["kits"]
+            ids = {kit["id"] for kit in current}
+            additions = []
+            for record in records:
+                if record["id"] not in ids:
+                    ids.add(record["id"])
+                    additions.append(normalize_kit(record))
+            if len(current) + len(additions) > MAX_KITS:
+                raise ApiError(400, f"机库上限为 {MAX_KITS} 台，请先释放空间。")
+            if additions:
+                self._commit([self._apply_auto_review(kit) for kit in additions] + current)
+            return len(additions)
+
     def quick_update(self, kit_id: str, payload: object, expected_revision: int | None = None) -> dict:
         """Quick rating/status change from the collection grid; no re-moderation."""
         if not isinstance(payload, dict):
@@ -2100,6 +2109,13 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
             pass
         return True
 
+    def translate_path(self, path: str) -> str:
+        # Apply the same private-data boundary to static GET/HEAD and normalized paths.
+        target = Path(super().translate_path(path))
+        if target.resolve().is_relative_to(self.archives.data_dir.resolve()) or target.name == "orders.json":
+            return str(Path(self.directory) / ".private-data-unavailable")
+        return str(target)
+
     # ---------- routing ----------
     def do_GET(self) -> None:  # noqa: N802
         path = unquote(urlsplit(self.path).path)
@@ -2121,6 +2137,9 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
                 "/serve.py",
                 "/share_public.py",
                 "/catalog.py",
+                "/kit_match.py",
+                "/orders.py",
+                "/order_recognition.py",
                 "/catalog.json",
             }
             or path.endswith(".service")
@@ -3425,9 +3444,9 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
 
             store = self.archives.get_store(user["id"])
 
-            if method == "POST" and path == "/api/ocr/scan":
-                self._assert_same_origin()
-                self._handle_ocr_scan(store)
+            if method == "POST" and (path.startswith("/api/orders/") or path == "/api/ocr/scan"):
+                action = "classic" if path == "/api/ocr/scan" else path.removeprefix("/api/orders/")
+                orders.handle(self, store, user["id"], action, write_json_atomic)
                 return
 
             if method == "POST" and path == "/api/catalog/lookup":
@@ -3533,6 +3552,8 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
             raise ApiError(404, "未找到该 API 接口。")
         except ApiError as error:
             self._send_json({"ok": False, "error": error.message}, error.status)
+        except orders.OrderError as error:
+            self._send_json({"ok": False, "error": str(error)}, error.status)
         except SocialError as error:
             self._send_json({"ok": False, "error": error.message}, error.status)
         except (BrokenPipeError, ConnectionResetError):
@@ -3728,57 +3749,6 @@ class ArchiveRequestHandler(SimpleHTTPRequestHandler):
         if length > limit:
             raise ApiError(413, f"截图不能超过 {limit // (1024 * 1024)}MB。")
         return self.rfile.read(length)
-
-    def _handle_ocr_scan(self, store: ArchiveStore) -> None:
-        """识别一张订单截图，返回候选档案（不直接写入）。"""
-        client = (self.client_address[0] if self.client_address else "") or ""
-        if not (client in {"127.0.0.1", "::1"} or client.startswith("127.")):
-            raise ApiError(403, "订单截图识别只支持在网站所在的这台电脑上使用。")
-        content_type = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-        suffix = OCR_CONTENT_TYPES.get(content_type)
-        if not suffix:
-            raise ApiError(415, "只支持 PNG、JPG、WebP、BMP、TIFF 格式的订单截图。")
-        payload = self._read_raw_body(MAX_OCR_BYTES)
-        if len(payload) < 128:
-            raise ApiError(400, "截图内容为空。")
-
-        cache_dir = self.catalog.data_dir / "ocr-cache"
-        query = parse_qs(urlsplit(self.path).query)
-        refresh = str((query.get("refresh") or ["0"])[0]).lower() in {"1", "true", "yes", "on"}
-        try:
-            data = ocr_import.scan_image_bytes(payload, suffix, cache_dir, refresh=refresh)
-        except ocr_import.OcrError as error:
-            raise ApiError(503, f"订单截图识别失败：{error}") from error
-        except OSError as error:
-            raise ApiError(500, f"订单截图保存失败：{error}") from error
-
-        snapshot = store.snapshot()
-        existing = {
-            auto_import.kit_key(kit) for kit in snapshot.get("kits", []) if isinstance(kit, dict)
-        }
-        items = []
-        for entry in ocr_import.scan_ocr_data(self.catalog, data):
-            kit = entry["kit"]
-            image = str(kit.get("image") or "")
-            if image.startswith("/") and not (ROOT / image.lstrip("/")).exists():
-                kit["image"] = ""
-            kit["id"] = f"kit-{uuid.uuid4().hex[:12]}"
-            kit["createdAt"] = now_iso()
-            kit["updatedAt"] = kit["createdAt"]
-            items.append(
-                {
-                    "kit": kit,
-                    "price": entry["price"],
-                    "official": entry["meta"]["official"],
-                    "source": entry["meta"]["source"],
-                    "notes": entry["meta"]["notes"],
-                    "raw": entry["raw"],
-                    "candidate": entry["candidate"],
-                    "matched": entry["matched"],
-                    "duplicate": auto_import.kit_key(kit) in existing,
-                }
-            )
-        self._send_json({"ok": True, "items": items, "count": len(items)})
 
     def _send_json(
         self,
