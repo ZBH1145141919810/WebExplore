@@ -12250,3 +12250,41 @@ html[data-theme="dark"] .progress-step.is-done {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Show the entire box, including the grade and edition. */
+.field.kit-match {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.kit-match small, .box-art-choice small, #coverSuggestion {
+  font-size: calc(12px * var(--ui-scale));
+  line-height: 1.6;
+  color: var(--muted);
+}
+.kit-match small { flex: 1 1 180px; }
+#coverSuggestion { flex-basis: 100%; min-width: 0; }
+.box-art-choice {
+  display: grid;
+  grid-template-columns: minmax(80px, 30%) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel-2);
+}
+.box-art-choice strong, .box-art-choice small { display: block; overflow-wrap: anywhere; }
+.box-art-choice strong { color: var(--text); font-size: 13px; }
+.box-art-choice button[data-photo-view] { background: none; padding: 0; border: 0; cursor: zoom-in; }
+.box-art-choice img { display: block; width: 100%; max-height: 124px; object-fit: contain; }
+.box-art-choice .btn { margin-top: 6px; }
+.ocr-item .box-art-choice { grid-column: 1 / -1; cursor: default; }
+.ocr-item .ocr-thumb img, .cover-editor .cover-preview img { object-fit: contain; }
+.ocr-item button.ocr-thumb { cursor: zoom-in; padding: 0; }
+.ocr-item .ocr-official { white-space: normal; overflow-wrap: anywhere; }
+.ocr-item .ocr-evidence { font-size: 12px; line-height: 1.5; color: var(--muted); margin-top: 5px; }
+.ocr-item .ocr-evidence summary { cursor: pointer; }
+.ocr-item .ocr-evidence p { overflow-wrap: anywhere; margin: 3px 0; }
+.ocr-item.is-imported .ocr-edit-toggle { display: none; }

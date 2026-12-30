@@ -9,11 +9,9 @@
     "image": "/covers/hguc-geara-doga-rezin-flat.jpg",
     "source": "Bandai Hobby China",
     "sourceUrl": "https://www.bandaihobbysite.cn/index/index/detail/id/3452",
-    "match_all": [
-      ["基拉多加", "基拉德卡", "基拉·多加"],
-      ["雷兹", "雷将", "列兹", "专用"]
-    ],
-    "aliases": ["基拉多加", "基拉德卡", "雷兹", "列兹", "雷将", "geara doga", "rezin"]
+    "match_all": [["基拉多加", "基拉德卡", "基拉·多加"], ["雷兹", "雷将", "列兹"]],
+    "aliases": ["基拉多加", "基拉德卡", "雷兹", "列兹", "雷将", "geara doga", "rezin"],
+    "exactNames": ["基拉德卡雷兹专用", "基拉多加雷兹专用机", "基拉多加雷将专用", "基拉多加列兹专用", "Geara Doga Rezin", "雷兹专用基拉多加"]
   },
   {
     "id": "hguc-zaku-ii-f2-zeon",
@@ -25,11 +23,9 @@
     "image": "/covers/hguc-zaku-ii-f2-zeon-flat.jpg",
     "source": "Bandai Hobby China",
     "sourceUrl": "https://www.bandaihobbysite.cn/index/index/detail/id/3456",
-    "match_all": [
-      ["扎古", "渣古"],
-      ["F2", "吉翁", "吉分", "自护", "样式"]
-    ],
-    "aliases": ["扎古", "渣古", "扎古II", "F2", "吉翁", "吉分", "zeon", "zaku"]
+    "match_all": [["扎古", "渣古"], ["F2"], ["吉翁", "吉分", "自护"]],
+    "aliases": ["扎古", "渣古", "扎古II", "F2", "吉翁", "吉分", "zeon", "zaku"],
+    "exactNames": ["扎古II F2 吉翁军", "扎古II F2 吉翁", "扎古II F2 吉翁军配色", "扎古F2吉翁", "渣古II F2 吉翁军样式", "扎古II F2型 吉翁军样式", "Zaku II F2 Zeon", "扎古II F2 吉翁军式样", "吉翁军扎古II F2", "MS-06F2 扎古II F2 吉翁军样式", "MS-06F2 吉翁军样式"]
   },
   {
     "id": "hguc-gundam-tr-1-hazel-ii",
@@ -39,11 +35,9 @@
     "scale": "1/144",
     "series": "ADVANCE OF Z 在提坦斯的旗帜下",
     "image": "/covers/hguc-gundam-tr-1-hazel-ii-flat.jpg",
-    "match_all": [
-      ["海兹尔", "黑兹尔", "TR-1", "TR1", "HAZEL"],
-      ["2号机", "二号机", "海兹尔2", "海兹尔Ⅱ", "II"]
-    ],
-    "aliases": ["海兹尔", "黑兹尔", "TR-1", "TR1", "Hazel", "2号机"]
+    "match_all": [["海兹尔", "黑兹尔", "TR-1", "TR1", "HAZEL"], ["2号机", "二号机", "海兹尔2", "海兹尔Ⅱ", "II"]],
+    "aliases": ["海兹尔", "黑兹尔", "TR-1", "TR1", "Hazel", "2号机"],
+    "exactNames": ["海兹尔2号机", "黑兹尔2号机", "海兹尔II", "海兹尔二号机", "TR-1 海兹尔II", "TR-1 海兹尔2号机", "Hazel II", "RX-121-2", "RX-121-2 海兹尔2号机", "RX-121-2 高达 TR-1 海兹尔2号机", "高达 TR-1 海兹尔II"]
   },
   {
     "id": "hguc-gundam-ez8",
@@ -55,9 +49,118 @@
     "image": "/covers/hguc-gundam-ez8-flat.jpg",
     "source": "Bandai Hobby China",
     "sourceUrl": "https://www.bandaihobbysite.cn/index/index/detail/id/795",
-    "match_all": [
-      ["Ez-8", "EZ8", "Ez8", "伊兹8", "EZ-08"]
-    ],
-    "aliases": ["Ez-8", "EZ8", "Ez8", "伊兹8", "ez8"]
+    "match_all": [["Ez-8", "EZ8", "Ez8", "伊兹8", "EZ-08"]],
+    "aliases": ["Ez-8", "EZ8", "Ez8", "伊兹8", "ez8"],
+    "exactNames": ["Ez-8", "EZ-08", "伊兹8", "高达Ez8", "Gundam Ez8", "RX-79[G] Ez8", "RX-79[G] 高达Ez8", "RX-79[G] Ez8 高达"]
+  },
+  {
+    "id": "hguc-geara-doga",
+    "name": "基拉多加",
+    "english": "AMS-119 Geara Doga",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士高达 逆袭的夏亚",
+    "image": "/covers/lib-hguc-ams-119-geara-doga.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["基拉德卡", "基拉多加量产型", "Geara Doga", "AMS-119", "AMS-119 基拉多加"]
+  },
+  {
+    "id": "hg-aerial-rebuild",
+    "name": "风灵高达（改修型）",
+    "english": "Gundam Aerial Rebuild",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士高达 水星的魔女",
+    "image": "/covers/lib-bandai-240.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["风灵改修型", "改修型风灵高达", "风灵高达改修", "风灵改", "Aerial Rebuild", "XVX-016RN", "XVX-016RN 风灵高达改修型", "XVX-016RN Gundam Aerial Rebuild"]
+  },
+  {
+    "id": "hgce-rising-freedom",
+    "name": "飞升自由高达",
+    "english": "STTS-909 Rising Freedom Gundam",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士高达SEED FREEDOM",
+    "image": "/covers/lib-hgce-stts-909-rising-freedom-gundam.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["飞升自由", "Rising Freedom", "Rising Freedom Gundam", "STTS-909", "STTS-909 飞升自由高达"]
+  },
+  {
+    "id": "hgbf-qubeley-papillon",
+    "name": "蝶影卡碧尼",
+    "english": "Qubeley Papillon",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "高达创战者",
+    "image": "/covers/lib-bandai-965.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["卡碧尼巴比隆", "蝶影卡碧尼巴比隆", "蝶影卡碧尼高达"]
+  },
+  {
+    "id": "rg-rx93ff",
+    "name": "RX-93ff ν高达",
+    "english": "RX-93ff ν Gundam",
+    "grade": "RG",
+    "scale": "1/144",
+    "series": "机动战士高达 逆袭的夏亚",
+    "image": "/covers/lib-bandai-245.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["RX-93ff", "RX-93ff 牛高达", "RX-93ff 高达", "RX-93ff Nu Gundam", "福冈牛", "福冈牛高达", "福冈ν高达", "福冈版牛高达"]
+  },
+  {
+    "id": "hguc-qubeley-revive",
+    "name": "卡碧尼（新生版）",
+    "english": "AMX-004 Qubeley Revive Ver.",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士Z高达",
+    "image": "/covers/lib-hguc-amx-004-qubeley-revive-ver.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["新生卡碧尼", "新生版卡碧尼", "卡碧尼Revive", "Qubeley Revive", "AMX-004 卡碧尼新生版"]
+  },
+  {
+    "id": "hguc-jegan-axis",
+    "name": "杰刚（阿克西斯冲击配色）",
+    "english": "RGM-89 Jegan Axis Shock Image Color",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动战士高达 逆袭的夏亚",
+    "image": "/covers/lib-hguc-rgm-89-jegan-axis-shock-image-color.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["杰刚阿克西斯冲击色", "杰刚阿克西斯冲击印象色", "Jegan Axis Shock Image Color"]
+  },
+  {
+    "id": "rg-unicorn-resonance",
+    "name": "独角兽高达（精神感应框架共鸣版）",
+    "english": "RX-0 Unicorn Gundam Psycho-Frame Resonance Ver.",
+    "grade": "RG",
+    "scale": "1/144",
+    "series": "机动战士高达UC",
+    "image": "/covers/lib-rg-rx-0-unicorn-gundam-psycho-frame-resonance-ver.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["独角兽高达共鸣版", "独角兽高达共振版", "基地限定独角兽高达共鸣版", "Unicorn Gundam Psycho-Frame Resonance Ver."]
+  },
+  {
+    "id": "hgaw-virsago",
+    "name": "NRX-0013 Gundam Virsago",
+    "english": "NRX-0013 Gundam Virsago",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "机动新世纪高达X",
+    "image": "/covers/lib-bandai-3492.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["Gundam Virsago", "NRX-0013", "Virsago", "维萨戈高达", "维萨戈"]
+  },
+  {
+    "id": "hggbm-perfect-strike-freedom-rouge",
+    "name": "完美强袭自由高达嫣红",
+    "english": "MBF-02PF Gundam Perfect Strike Freedom Rouge",
+    "grade": "HG",
+    "scale": "1/144",
+    "series": "高达创制元宇宙",
+    "image": "/covers/lib-hggbm-mbf-02pf-gundam-perfect-strike-freedom-rouge.jpg",
+    "source": "内置盒绘库",
+    "exactNames": ["Gundam Perfect Strike Freedom Rouge", "Perfect Strike Freedom Rouge", "MBF-02PF"]
   }
 ]
