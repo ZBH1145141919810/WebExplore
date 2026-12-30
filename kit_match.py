@@ -12,7 +12,7 @@ _GRADE = re.compile(
 _SCALE = re.compile(r"(?<!\d)1\s*[/：:]\s*(144|100|60|48|35|72|400)(?!\d)")
 # A quantity such as x1, a year or an order number must not be a model code.
 _CODE = re.compile(
-    r"(?<![A-Z0-9])(?:[A-Z]{2,7}-(?:[A-Z]{0,3})\d{1,4}(?:[A-Z]{1,3}(?![A-Z]))?"
+    r"(?<![A-Z0-9])(?:[A-Z]{2,7}-(?:[A-Z]{0,3})\d{1,4}(?:[A-Z]{1,3}\d?(?![A-Z]))?"
     r"(?:-(?:[A-ZΝν]{0,3})\d{1,4}[A-Z]?)?(?:\[[A-Z]\])?|"
     r"(?:RX|RGM|MSN|MS|AMS|AMX|RMS|ZGMFX|GATX|GN|XVX|ASW|STTS|EZ)\d{1,4}[A-Z]{0,2})"
     r"(?!\d)", re.I,
@@ -77,9 +77,13 @@ def title_scales(text: str) -> set[str]:
     return {"1/" + size for size in _SCALE.findall(normalize_text(text))}
 
 
-def model_codes(text: str) -> set[str]:
+def model_numbers(text: str) -> list[str]:
     text = _GRADE.sub(" ", normalize_text(text))
-    return {re.sub(r"[-\[\]]", "", m[0]).casefold() for m in _CODE.finditer(text)}
+    return list(dict.fromkeys(m[0] for m in _CODE.finditer(text)))
+
+
+def model_codes(text: str) -> set[str]:
+    return {re.sub(r"[-\[\]]", "", code).casefold() for code in model_numbers(text)}
 
 
 def variants(text: str) -> set[str]:

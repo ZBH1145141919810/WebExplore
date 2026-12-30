@@ -34,6 +34,7 @@
     } catch (error) {}
   </script>
   <link rel="stylesheet" href="styles.css?v=20261230match1">
+  <link rel="stylesheet" href="orders.css?v=20261230order1">
 </head>
 <body class="auth-pending">
   <a class="skip-link" href="#collection">跳转到收藏库</a>
@@ -436,9 +437,9 @@
           </button>
         </div>
         
-        <button class="btn btn-ghost ocr-trigger" id="ocrBtn" type="button" title="从订单截图识别并录入机体">
+        <button class="btn btn-ghost ocr-trigger" id="ocrBtn" type="button" title="智能扫描订单、批量导入文件和截图">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2m8 0h2a2 2 0 0 1 2 2v2m0 8v2a2 2 0 0 1-2 2h-2m-8 0H6a2 2 0 0 1-2-2v-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 12h6m-3-3v6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-          <span>截图录入</span>
+          <span>智能扫描</span>
         </button>
       </div>
 
@@ -736,6 +737,131 @@
     </div>
   </dialog>
 
+  <dialog id="orderConsent" class="modal od od-small" aria-labelledby="odConsentTitle">
+    <form id="odScope" autocomplete="off" class="modal-card od-shell">
+      <header class="modal-head"><div><p class="modal-kicker">ORDER SCAN / 01</p><h2 id="odConsentTitle">开启智能订单识别</h2></div>
+        <button type="button" class="modal-close" data-close aria-label="关闭">×</button></header>
+      <div class="od-body">
+        <p>授权后，我们将根据你选择的访问范围，识别近期购买的模型商品，自动匹配机体信息与封面，帮助你快速完善模型收藏库。</p>
+        <fieldset><legend>选择访问设备</legend>
+          <div class="od-grid">
+            <label><input type="radio" name="scope" value="current" required>仅当前设备</label>
+            <label><input type="radio" name="scope" value="mobile">手机端</label>
+            <label><input type="radio" name="scope" value="desktop">电脑端</label>
+            <label><input type="radio" name="scope" value="all">所有已授权设备</label>
+          </div>
+          <small id="odDeviceNote"></small>
+        </fieldset>
+        <fieldset id="odSources"><legend>选择访问来源</legend>
+          <div class="od-grid">
+            <label><input name="source" type="checkbox" value="images">截图、相册或拍照</label>
+            <label><input name="source" type="checkbox" value="files">订单文件</label>
+            <label><input name="source" type="checkbox" value="folder">指定本地文件夹</label>
+            <label><input name="source" type="checkbox" value="mail">手动选择的邮件文件</label>
+            <label><input name="source" type="checkbox" value="link">主动提供的商品链接</label>
+            <label><input type="checkbox" disabled>购物平台订单 · 未接入</label>
+            <label><input type="checkbox" disabled>邮箱直连 · 未接入</label>
+          </div>
+          <small>淘宝、天猫、京东、拼多多、闲鱼和哔哩哔哩会员购暂未配置官方授权。可选择截图或导出的订单文件，也可导入 EML。无需提供账号密码或验证码。</small>
+        </fieldset>
+        <div class="od-fields">
+          <label>扫描时间范围<select name="period"><option value="7">最近 7 天</option><option value="30">最近 30 天</option><option value="90">最近 90 天</option><option value="half">最近半年</option><option value="year">最近一年</option><option value="custom">自定义时间范围</option></select></label>
+          <label>扫描频率<select name="frequency"><option value="once">仅扫描一次</option><option value="manual">仅手动扫描</option><option value="open">每次打开网站时扫描</option><option value="daily">每天自动扫描</option><option value="weekly">每周自动扫描</option></select></label>
+        </div>
+        <div class="od-fields" id="odDates" hidden><label>开始日期<input type="date" name="from"></label><label>结束日期<input type="date" name="to"></label></div>
+        <small>按北京时间的购买日期筛选，需先解析文件才能判断日期。定时扫描仅适用于已单独选择的订单文件夹，在网站打开并可见时检查，到期后补扫。</small>
+        <fieldset><legend>隐私与入库</legend>
+          <label><input name="undated" type="checkbox">手动导入时允许无日期商品进入待确认列表</label>
+          <label id="odUploadOption"><input name="imageUpload" type="checkbox">同意将选中的图片发送至本站服务器做 OCR 和盒绘比对</label>
+          <small id="odUploadNote">支持时优先在浏览器识别。未经单独同意不上传图片。本站处理后删除原图和临时文件，不调用第三方 AI。</small>
+          <label><input name="autoAdd" type="checkbox">单独授权高可信订单自动入库</label>
+          <small>仅限有订单标识、日期及明确付款状态、匹配分数 ≥95% 且机库没有的模型。沿用网站审核与展示设置。默认逐项确认。</small>
+        </fieldset>
+        <p class="od-note">仅将提取出的模型、购买信息和订单去重标识同步至本账号，原文件不跨设备同步。请先遮住截图中的个人信息。可在设置中随时暂停或撤销。</p>
+        <p id="odConsentError" class="od-error" role="alert"></p>
+      </div>
+      <footer class="od-foot"><button type="button" class="btn btn-ghost" data-close>暂不开启</button><button type="button" class="btn btn-ghost" id="odCustomize">自定义权限</button><button class="btn btn-primary" type="submit">同意并开启</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="orderHub" class="modal od" aria-labelledby="odTitle">
+    <div class="modal-card od-shell">
+      <header class="modal-head"><div><p class="modal-kicker">MODEL ARCHIVE / ORDER SCAN</p><h2 id="odTitle">智能订单扫描</h2></div>
+        <button type="button" class="modal-close" data-close aria-label="关闭">×</button></header>
+      <div class="od-body">
+        <div class="od-row"><span id="odRange"></span><button class="text-btn" type="button" id="odManage">隐私与订单授权</button></div>
+        <div id="odPickers">
+          <div id="odDrop" class="od-drop">
+            <strong>选择订单，或拖放到这里</strong>
+            <p>每批最多 30 份，图片限 10 MB，文件限 2 MB。仅处理授权来源。</p>
+            <small id="odDateHint"></small>
+            <div class="od-buttons" id="odInputs">
+              <button data-source="images" data-pick="odImages" class="btn btn-primary">选择截图</button>
+              <button data-source="images" data-pick="odCamera" class="btn btn-ghost">拍照</button>
+              <button data-source="files" data-pick="odFiles" class="btn btn-ghost">订单文件</button>
+              <button data-source="mail" data-pick="odMail" class="btn btn-ghost">导入邮件</button>
+              <button data-source="folder" id="odFolder" class="btn btn-ghost">选择订单文件夹</button>
+              <button data-source="folder" id="odRepeat" class="btn btn-ghost">扫描已选文件夹</button>
+              <button data-source="link" id="odLinkButton" class="btn btn-ghost">商品链接</button>
+            </div>
+            <input hidden type="file" id="odImages" accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff" multiple>
+            <input hidden type="file" id="odCamera" accept="image/*" capture="environment">
+            <input hidden type="file" id="odFiles" accept=".csv,.tsv,.json,.txt" multiple>
+            <input hidden type="file" id="odMail" accept=".eml" multiple>
+          </div>
+          <form class="od-fields" id="odLinkForm" hidden>
+            <label>HTTPS 商品链接<input name="url" type="url" required maxlength="2048" autocomplete="off"></label>
+            <label>商品标题<input name="title" maxlength="120" placeholder="链接无标题时请填写"></label>
+            <label>购买日期<input name="date" type="date"></label>
+            <button class="btn btn-primary" type="submit">解析商品</button>
+            <small>仅提取网址中的商品名和万代产品编号，不会访问购物平台。短链接请补充标题。</small>
+          </form>
+          <details class="od-help"><summary>文件格式、平台与识别说明</summary>
+            <p>支持 CSV、TSV、JSON 数组、TXT 和单封 EML。推荐表头为「商品名称、订单号、购买日期、实付金额、数量、订单状态、商品编号」。价格填写该行总价。每份最多 200 行。没有订单号时按名称、日期、金额与数量去重。</p>
+            <p>文件夹只读所选目录首层的 CSV、TSV、JSON、TXT 和经许可的图片。请使用订单专用目录。淘宝、天猫、京东、拼多多、闲鱼、哔哩哔哩会员购及邮箱尚未直连。</p>
+            <button type="button" id="odClassic" class="text-btn">经典截图录入（仅手动，不同步预览）</button>
+          </details>
+        </div>
+        <div class="od-row" id="odHold" hidden><p id="odHoldNote"></p><button class="btn btn-ghost" id="odEnable">调整授权</button></div>
+        <div id="odProgress" hidden><div class="od-row"><span id="odStep"></span><button type="button" class="text-btn" id="odStop">停止扫描</button></div><progress max="1" value="0" aria-label="已处理文件"></progress></div>
+        <p role="status" id="odNotice"></p>
+        <div id="odTotals" class="od-totals"></div>
+        <div class="od-row">
+          <h3>待确认模型</h3>
+          <div class="od-buttons"><select id="odFilter" aria-label="筛选订单"><option value="pending">待确认</option><option value="alert">退款与变更</option><option value="added">已入库</option><option value="ignored">已忽略与配件</option><option value="all">全部</option></select>
+          <button id="odView" class="text-btn">表格视图</button><button id="odRefresh" class="text-btn">刷新</button></div>
+        </div>
+        <small>分数反映匹配规则的吻合程度，并非实测概率。低于 75% 需手动选定。手机卡片右滑确认，左滑忽略。</small>
+        <div id="odCards" class="od-cards"></div>
+      </div>
+      <footer class="od-foot"><label><input id="odAll" type="checkbox">选中本页可确认项</label><button class="btn btn-ghost" id="odIgnore">忽略选中</button><button class="btn btn-primary" id="odConfirm">确认入库</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="orderEdit" class="modal od od-small" aria-labelledby="odEditTitle">
+    <form id="odEditForm" class="modal-card od-shell">
+      <header class="modal-head"><h2 id="odEditTitle">核对模型信息</h2><button type="button" class="modal-close" data-close aria-label="关闭">×</button></header>
+      <div class="od-body">
+        <div class="od-fields">
+          <label class="od-full">从本地盒绘库选择<select name="product" id="odProduct"></select></label>
+          <small class="od-full">选中后将同步填写对应机体、级别、比例和作品。保存前请核对版本。</small>
+          <label class="od-full">机体名称<input name="name" maxlength="60" required></label>
+          <label>等级<select name="grade"><option>HG</option><option>RG</option><option>MG</option><option>PG</option><option>EG</option><option>SD</option><option>MEGA</option><option>OTHER</option></select></label>
+          <label>比例<input name="scale" required maxlength="12" placeholder="1/144"></label>
+          <small class="od-full">MGEX、MGSD、FM 等版本请同时保留在名称里。修改名称、等级或比例后会重新匹配。</small>
+          <label class="od-full">所属作品<input name="series" maxlength="40"></label>
+          <label>购买日期<input name="purchaseDate" type="date"></label><label>购买数量<input name="quantity" type="number" min="1" max="99" required></label>
+          <label>商品合计（元）<input name="price" type="number" step=".01" min="0"></label>
+          <label>自定义封面<input name="cover" type="file" accept="image/jpeg,image/png,image/webp"></label>
+        </div>
+        <label><input type="checkbox" name="clear">移除当前封面</label>
+        <small>上传的封面会随模型资料同步。确认后每件单独建档，按数量分摊总价，已有收藏保持原样。</small>
+        <p class="od-error" id="odEditError" role="alert"></p>
+      </div>
+      <footer class="od-foot"><button type="button" data-close class="btn btn-ghost">取消</button><button type="submit" class="btn btn-primary">保存并核对</button></footer>
+    </form>
+  </dialog>
+
   <dialog class="modal ocr-modal" id="ocrDialog" aria-labelledby="ocrTitle">
     <div class="modal-card ocr-card">
       <header class="modal-head">
@@ -875,9 +1001,14 @@
         <button class="settings-hub-tab" id="settingsCircleTab" type="button" data-settings-tab="circle" role="tab" aria-selected="false">模型圈与好友</button>
         <button class="settings-hub-tab" id="settingsDisplayTab" type="button" data-settings-tab="display" role="tab" aria-selected="false">界面与显示</button>
         <button class="settings-hub-tab" id="settingsHelpTab" type="button" data-settings-tab="help" role="tab" aria-selected="false">帮助与反馈</button>
+        <button class="settings-hub-tab" id="settingsOrdersTab" type="button" data-settings-tab="orders" role="tab" aria-selected="false">订单授权</button>
       </div>
 
       <div class="settings-hub-body">
+        <section class="settings-hub-panel od" id="settingsPanelOrders" hidden>
+          <div class="profile-section-head"><p class="section-kicker">PRIVACY / ORDERS</p><h3>隐私与订单授权</h3></div>
+          <div id="odPrivacy" aria-live="polite"></div>
+        </section>
         <section class="settings-hub-panel" id="settingsPanelProfile">
           <div class="profile-simple-head">
             <div class="profile-avatar-preview" id="profileAvatarPreview">
@@ -1539,7 +1670,9 @@
     <option value="其他作品"></option>
   </datalist>
 
-  <script src="app.js?v=20261230match1" defer></script>
+  <script src="order-input.js?v=20261230order1" defer></script>
+  <script src="order-center.js?v=20261230order1" defer></script>
+  <script src="app.js?v=20261230order1" defer></script>
 </body>
 </html>
 

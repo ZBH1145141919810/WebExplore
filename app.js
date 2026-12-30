@@ -634,6 +634,8 @@
     refreshSocialOverview({ silent: true });
     startPresenceHeartbeat();
     startSharedPolling();
+    window.OrderCenter?.start({ userId: state.user.id, showToast, openDialog, closeDialog,
+      openSettingsDialog, openOcrDialog, openPhotoLightbox, applySharedArchive, compressImage });
     renderAll();
     restoreCollectionViewState();
     updateActiveNav();
@@ -1124,6 +1126,7 @@
      ------------------------------------------------------- */
   function bindSettingsEvents() {
     els.settingsBtn.addEventListener('click', () => openSettingsDialog('security'));
+    els.settingsOrdersTab.addEventListener('click', () => setSettingsHubTab('orders'));
     els.settingsProfileTab.addEventListener('click', () => setSettingsHubTab('profile'));
     els.settingsSecurityTab.addEventListener('click', () => setSettingsHubTab('security'));
     els.settingsCircleTab.addEventListener('click', () => setSettingsHubTab('circle'));
@@ -1210,7 +1213,7 @@
   }
 
   function setSettingsHubTab(tab) {
-    const allowed = ['profile', 'security', 'circle', 'display', 'help'];
+    const allowed = ['profile', 'security', 'circle', 'display', 'help', 'orders'];
     const selected = allowed.includes(tab) ? tab : 'security';
     const tabs = {
       profile: els.settingsProfileTab,
@@ -1218,6 +1221,7 @@
       circle: els.settingsCircleTab,
       display: els.settingsDisplayTab,
       help: els.settingsHelpTab,
+      orders: els.settingsOrdersTab,
     };
     const panels = {
       profile: els.settingsPanelProfile,
@@ -1225,6 +1229,7 @@
       circle: els.settingsPanelCircle,
       display: els.settingsPanelDisplay,
       help: els.settingsPanelHelp,
+      orders: els.settingsPanelOrders,
     };
     Object.entries(tabs).forEach(([key, button]) => {
       button.classList.toggle('is-active', key === selected);
@@ -1233,6 +1238,7 @@
     Object.entries(panels).forEach(([key, panel]) => {
       panel.hidden = key !== selected;
     });
+    if (selected === 'orders') window.OrderCenter?.privacy();
     if (selected === 'display') refreshLandscapeControls();
     if (selected === 'circle') {
       loadCircleManagement();
@@ -3553,6 +3559,8 @@
     els.footerLogout = byId('footerLogout');
 
     els.settingsDialog = byId('settingsDialog');
+    els.settingsOrdersTab = byId('settingsOrdersTab');
+    els.settingsPanelOrders = byId('settingsPanelOrders');
     els.settingsProfileTab = byId('settingsProfileTab');
     els.settingsSecurityTab = byId('settingsSecurityTab');
     els.settingsDisplayTab = byId('settingsDisplayTab');
@@ -4197,6 +4205,7 @@
 
   async function handleLogout() {
     closeAccountMenu();
+    window.OrderCenter?.stop();
     stopPresenceHeartbeat();
     els.logoutBtn.disabled = true;
     els.footerLogout.disabled = true;
@@ -6386,7 +6395,6 @@
      ------------------------------------------------------- */
   const OCR_MAX_FILES = 10;
   const OCR_MAX_BYTES = 10 * 1024 * 1024;
-  const OCR_SCAN_TIMEOUT = 180000;
   const OCR_FILE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/bmp', 'image/tiff'];
 
   function isOcrImage(file) {
@@ -6453,12 +6461,14 @@
   async function scanOcrFiles(files) {
     state.ocrBusy = true;
     for (let index = 0; index < files.length; index += 1) {
+      if (!els.ocrDialog.open) break;
       const file = files[index];
       const chip = addOcrChip(file);
       setOcrChipState(chip, 'working', '识别中');
       els.ocrStatus.textContent = `正在识别 ${index + 1}/${files.length}：${truncate(file.name, 26)}`;
       try {
         const payload = await scanOcrFile(file);
+        if (!els.ocrDialog.open) break;
         const items = payload.items || [];
         setOcrChipState(chip, 'done', items.length ? `已识别 ${items.length} 台` : '无结果');
         if (items.length) {
@@ -6493,39 +6503,9 @@
     if (node) node.textContent = label;
   }
 
-  async function scanOcrFile(file, { refresh = false } = {}) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), OCR_SCAN_TIMEOUT);
-    try {
-      const scanUrl = refresh
-        ? `/api/ocr/scan?refresh=1&t=${Date.now()}`
-        : '/api/ocr/scan';
-      const response = await fetch(scanUrl, {
-        method: 'POST',
-        cache: 'no-store',
-        signal: controller.signal,
-        headers: { 'Content-Type': file.type || 'image/png' },
-        body: file,
-      });
-      const text = await response.text();
-      let payload = null;
-      if (text) {
-        try {
-          payload = JSON.parse(text);
-        } catch (error) {
-          throw new Error('服务器返回了无法解析的数据。');
-        }
-      }
-      if (!response.ok) {
-        throw new Error((payload && payload.error) || `识别失败（${response.status}）`);
-      }
-      return payload || {};
-    } catch (error) {
-      if (error.name === 'AbortError') throw new Error('识别超时，请重试。');
-      throw error;
-    } finally {
-      window.clearTimeout(timer);
-    }
+  async function scanOcrFile(file) {
+    // The order service always uses a fresh, short-lived OCR workspace.
+    return window.OrderCenter.classic(file);
   }
 
   function ocrGradeOptions(selected) {
@@ -6639,10 +6619,12 @@
     const failures = [];
     try {
       for (let index = 0; index < sourceFiles.length; index += 1) {
+        if (!els.ocrDialog.open) break;
         const file = sourceFiles[index];
         els.ocrStatus.textContent = `正在重新识别 ${index + 1}/${sourceFiles.length}：${truncate(file.name, 26)}`;
         try {
-          const payload = await scanOcrFile(file, { refresh: true });
+          const payload = await scanOcrFile(file);
+          if (!els.ocrDialog.open) break;
           const items = payload.items || [];
           state.ocrItems = state.ocrItems.filter((entry) => entry.sourceFile !== file);
           for (const item of items) {
@@ -7317,7 +7299,14 @@
       event.target.value = '';
     });
 
-    if (els.ocrBtn) els.ocrBtn.addEventListener('click', openOcrDialog);
+    if (els.ocrBtn) els.ocrBtn.addEventListener('click', () => {
+      if (isSharedMode() && window.OrderCenter) window.OrderCenter.open();
+      else showToast('请连接网站服务并登录后使用智能扫描。');
+    });
+    els.ocrDialog.addEventListener('close', () => {
+      window.OrderCenter?.stop();
+      resetOcrDialog();
+    });
     if (els.ocrFiles) {
       els.ocrFiles.addEventListener('change', (event) => {
         const files = Array.from(event.target.files || []);

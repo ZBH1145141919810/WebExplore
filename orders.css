@@ -1,0 +1,126 @@
+/* Account order inbox. Use the same palette, modal and button styles as the archive. */
+dialog.od { width: min(1140px, calc(100vw - 40px)); }
+dialog.od-small { width: min(650px, calc(100vw - 40px)); }
+.od .od-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: min(92vh, 1000px);
+  max-height: min(92dvh, 1000px);
+  background: var(--panel);
+  color: var(--text);
+}
+.od .modal-head, .od-foot { flex: none; }
+.od .modal-close { font-size: 22px; }
+.od-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 20px 24px; }
+.od-body, .od-foot, #odPrivacy { font-size: calc(13px * var(--ui-scale, 1)); line-height: 1.65; }
+.od p, .od small { color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; margin: 5px 0; }
+.od small { display: block; font-size: .93em; }
+.od fieldset { margin: 16px 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; min-width: 0; }
+.od legend { padding: 0 6px; font-weight: 700; color: var(--text); }
+.od label { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; padding: 5px 0; overflow-wrap: anywhere; }
+.od label:has(input:disabled) { opacity: .58; }
+.od input:is([type=radio],[type=checkbox]) { width: 17px; height: 17px; flex: none; accent-color: var(--accent); cursor: pointer; }
+.od select, .od input:not([type=checkbox],[type=radio]) {
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  padding: 9px 10px;
+  background: var(--panel-2);
+  font: inherit;
+  color: var(--text);
+  min-width: 0;
+  max-width: 100%;
+}
+.od .od-fields label { display: grid; gap: 3px; }
+.od .od-fields input, .od-fields select { width: 100%; }
+.od-grid, .od-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; }
+.od-fields { align-items: end; }
+.od-fields small, .od-full { grid-column: 1/-1; }
+.od-buttons, .od-actions, .od-row, .od-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.od-row { justify-content: space-between; }
+.od-buttons, .od-actions { margin: 8px 0; }
+.od .btn { min-height: 37px; height: auto; padding: 9px 13px; font-size: 12px; line-height: 1.4; }
+.od .text-btn { min-height: 34px; padding: 4px; }
+.od-foot { padding: 14px 22px; justify-content: flex-end; border-top: 1px solid var(--line); background: var(--panel); }
+.od-foot > label { margin-right: auto; }
+.od-drop { margin-top: 12px; padding: 18px; border: 1px dashed var(--line-strong); border-radius: 14px; text-align: center; background: var(--panel-2); }
+.od-drop.is-drag { outline: 2px dashed var(--accent); }
+.od-drop .od-buttons { justify-content: center; margin-bottom: 0; }
+.od-drop strong { font-size: 15px; }
+.od-help { margin: 9px 0; }
+.od-help summary { cursor: pointer; color: var(--text-soft); }
+.od .od-note, .od-empty, .od-log { border-radius: 10px; background: var(--panel-2); padding: 12px 14px; margin: 12px 0; }
+.od-log span { display: block; color: var(--text-soft); }
+.od-log .text-btn { margin-left: 4px; }
+#odPrivacy h4 { font-size: 14px; margin-top: 20px; }
+.od #odNotice:not(:empty) { padding: 12px; border-left: 3px solid var(--accent); background: var(--panel-2); color: var(--text-soft); }
+.od-totals { display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--line); margin: 16px 0; padding: 14px 0; }
+.od-totals div { padding: 0 15px; border-left: 1px solid var(--line); }
+.od-totals div:first-child { border-left: 0; padding-left: 0; }
+.od-totals strong { font: 600 23px var(--font-mono); display: block; }
+.od-totals span { font-size: .95em; color: var(--muted); }
+.od-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 306px), 1fr)); gap: 14px; margin: 14px 0 0; }
+.od-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 15px;
+  background: var(--panel-2);
+  overflow-wrap: anywhere;
+}
+.od-card:has(input:checked) { border-color: var(--accent); }
+.od-main { flex: 1; margin: 10px 0 6px; min-width: 0; }
+.od-main b { font-size: 15px; }
+.od-actions { padding-top: 9px; margin: 6px 0 0; border-top: 1px solid var(--line); }
+.od-actions .btn { padding: 7px 10px; min-height: 34px; }
+.od-meta { color: var(--text-soft); }
+.od-comparison { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; text-align: center; }
+.od figure { margin: 0; color: var(--muted); font-size: 12px; }
+.od figure button, .od figure span { border: 1px solid var(--line); display: grid; place-items: center; width: 100%; height: 125px; border-radius: 9px; background: var(--panel); padding: 4px; color: inherit; }
+.od figure button { cursor: zoom-in; }
+.od figure img { display: block; min-width: 0; max-height: 112px; max-width: 100%; width: 100%; object-fit: contain; }
+.od figcaption { margin-top: 4px; }
+.od-score { font-weight: 650; white-space: nowrap; border: 1px solid currentColor; border-radius: 20px; padding: 2px 9px; font-size: 11px; }
+.od .od-high { color: #13814b; }
+.od .od-mid { color: #996200; }
+.od .od-low, .od .od-error { color: #c52f34; }
+html[data-theme=dark] .od .od-high { color: #5fdda0; }
+html[data-theme=dark] .od .od-mid { color: #ffd46c; }
+html[data-theme=dark] .od .od-low, html[data-theme=dark] .od .od-error { color: #ff8886; }
+.od-table-head { display: none; }
+#odStep::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--accent); animation: odPulse 1s ease-in-out infinite alternate; }
+@keyframes odPulse { to { opacity: .35; } }
+.od progress { display: block; width: 100%; height: 7px; accent-color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { #odStep::before { animation: none; } }
+@media (min-width: 800px) {
+  .od-cards.od-table { grid-template-columns: minmax(0,1fr); }
+  .od-table .od-card, .od-table .od-table-head { display: grid; grid-template-columns: 1fr 1.4fr 1fr 1fr; align-items: center; gap: 12px; padding: 12px; }
+  .od-table .od-actions { border: 0; padding: 0; margin: 0; }
+  .od-table figure button, .od-table figure span { height: 82px; }
+  .od-table figure img { max-height: 70px; }
+}
+@media (max-width: 799px) { #odView { display: none; } }
+@media (max-width: 620px) {
+  dialog.modal.od { margin: auto 0 0; width: 100%; max-height: 96dvh; }
+  .od .od-shell { max-height: 96dvh; border-radius: 18px 18px 0 0; }
+  .od .modal-head { padding: 14px 16px; }
+  .od .modal-head h2 { font-size: 20px; }
+  .od-body { padding: 12px 14px; }
+  .od-field, .od-grid, .od-fields { gap: 4px 8px; }
+  .od .od-fields input, .od select { font-size: 16px; }
+  .od label { min-height: 40px; font-size: 12px; }
+  .od fieldset { padding: 8px; }
+  .od .btn { min-height: 42px; padding: 8px 10px; }
+  .od-foot { gap: 6px; padding: 10px 12px max(10px, env(safe-area-inset-bottom)); }
+  .od-foot > label { min-height: 30px; }
+  .od-foot .btn { flex: 1 1 auto; padding-inline: 7px; }
+  .od-drop { padding: 12px 8px; }
+  .od-drop .btn { flex: 1 1 40%; }
+  .od-totals div { padding: 0 5px; }
+  .od-totals span { font-size: 11px; }
+  .od-actions .btn { flex: 1 0 auto; }
+  .od-card { touch-action: pan-y pinch-zoom; }
+  .od-card .od-meta { font-size: 12px; }
+}
+@media (max-width: 359px) { .od-grid, .od-fields { grid-template-columns: 1fr; } }

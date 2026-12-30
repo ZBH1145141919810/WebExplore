@@ -1,9 +1,12 @@
 /* MODEL ARCHIVE — service worker app-shell cache */
-const CACHE_NAME = 'gunpla-archive-v20261230-match1';
+const CACHE_NAME = 'gunpla-archive-v20261230-order1';
 const APP_SHELL = [
   '/',
   '/styles.css?v=20261230match1',
-  '/app.js?v=20261230match1',
+  '/app.js?v=20261230order1',
+  '/order-center.js?v=20261230order1',
+  '/order-input.js?v=20261230order1',
+  '/orders.css?v=20261230order1',
   '/model.css?v=20261229g',
   '/model.js?v=20261229i',
   '/favicon.svg',
